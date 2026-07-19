@@ -1,0 +1,339 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* AgentRunMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* AgentRunMapApp.swift */; };
+		A10000000000000000000002 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* AppModel.swift */; };
+		A10000000000000000000003 /* RunGraphModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* RunGraphModels.swift */; };
+		A10000000000000000000004 /* GraphScriptRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* GraphScriptRunner.swift */; };
+		A10000000000000000000005 /* MenuBarPopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* MenuBarPopoverView.swift */; };
+		A10000000000000000000006 /* RunMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* RunMapView.swift */; };
+		A10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* Assets.xcassets */; };
+		A10000000000000000000008 /* MetroGraphModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* MetroGraphModels.swift */; };
+		A10000000000000000000009 /* MetroMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* MetroMapView.swift */; };
+		A1000000000000000000000A /* StationTitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* StationTitle.swift */; };
+		A1000000000000000000000B /* OpenAITitleEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* OpenAITitleEnhancer.swift */; };
+		A1000000000000000000000C /* FailurePath.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* FailurePath.swift */; };
+		A1000000000000000000000D /* ToolIOFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F /* ToolIOFormatter.swift */; };
+		A1000000000000000000000E /* codex_run_graph.py in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* codex_run_graph.py */; };
+		A1000000000000000000000F /* RunGraphMarkdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* RunGraphMarkdown.swift */; };
+		A10000000000000000000010 /* CodexCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* CodexCLI.swift */; };
+		A10000000000000000000011 /* TerminalLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* TerminalLauncher.swift */; };
+		A10000000000000000000012 /* CodexAppServerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* CodexAppServerClient.swift */; };
+		A10000000000000000000013 /* ApplyPatchParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* ApplyPatchParser.swift */; };
+		A10000000000000000000014 /* DiskFilmstripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* DiskFilmstripView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		B10000000000000000000001 /* AgentRunMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRunMapApp.swift; sourceTree = "<group>"; };
+		B10000000000000000000002 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000003 /* RunGraphModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunGraphModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000004 /* GraphScriptRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphScriptRunner.swift; sourceTree = "<group>"; };
+		B10000000000000000000005 /* MenuBarPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPopoverView.swift; sourceTree = "<group>"; };
+		B10000000000000000000006 /* RunMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunMapView.swift; sourceTree = "<group>"; };
+		B10000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000000000000000000009 /* AgentRunMap.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AgentRunMap.entitlements; sourceTree = "<group>"; };
+		B1000000000000000000000C /* StationTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationTitle.swift; sourceTree = "<group>"; };
+		B1000000000000000000000D /* OpenAITitleEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITitleEnhancer.swift; sourceTree = "<group>"; };
+		B1000000000000000000000E /* FailurePath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailurePath.swift; sourceTree = "<group>"; };
+		B1000000000000000000000F /* ToolIOFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolIOFormatter.swift; sourceTree = "<group>"; };
+		B10000000000000000000010 /* MetroGraphModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetroGraphModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 /* MetroMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetroMapView.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 /* codex_run_graph.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = ../../scripts/codex_run_graph.py; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000013 /* RunGraphMarkdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunGraphMarkdown.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* CodexCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLI.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 /* TerminalLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalLauncher.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 /* CodexAppServerClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexAppServerClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000017 /* ApplyPatchParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplyPatchParser.swift; sourceTree = "<group>"; };
+		B10000000000000000000018 /* DiskFilmstripView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskFilmstripView.swift; sourceTree = "<group>"; };
+		C10000000000000000000001 /* AgentRunMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AgentRunMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D10000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		E10000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				E10000000000000000000002 /* AgentRunMap */,
+				B10000000000000000000012 /* codex_run_graph.py */,
+				E10000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E10000000000000000000002 /* AgentRunMap */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000001 /* AgentRunMapApp.swift */,
+				B10000000000000000000002 /* AppModel.swift */,
+				E10000000000000000000004 /* Models */,
+				E10000000000000000000005 /* Services */,
+				E10000000000000000000006 /* Views */,
+				B10000000000000000000007 /* Assets.xcassets */,
+				B10000000000000000000008 /* Info.plist */,
+				B10000000000000000000009 /* AgentRunMap.entitlements */,
+			);
+			path = AgentRunMap;
+			sourceTree = "<group>";
+		};
+		E10000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C10000000000000000000001 /* AgentRunMap.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E10000000000000000000004 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000003 /* RunGraphModels.swift */,
+				B10000000000000000000010 /* MetroGraphModels.swift */,
+				B1000000000000000000000C /* StationTitle.swift */,
+				B1000000000000000000000E /* FailurePath.swift */,
+				B1000000000000000000000F /* ToolIOFormatter.swift */,
+				B10000000000000000000013 /* RunGraphMarkdown.swift */,
+				B10000000000000000000017 /* ApplyPatchParser.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		E10000000000000000000005 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000004 /* GraphScriptRunner.swift */,
+				B1000000000000000000000D /* OpenAITitleEnhancer.swift */,
+				B10000000000000000000014 /* CodexCLI.swift */,
+				B10000000000000000000015 /* TerminalLauncher.swift */,
+				B10000000000000000000016 /* CodexAppServerClient.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		E10000000000000000000006 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000005 /* MenuBarPopoverView.swift */,
+				B10000000000000000000006 /* RunMapView.swift */,
+				B10000000000000000000011 /* MetroMapView.swift */,
+				B10000000000000000000018 /* DiskFilmstripView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F10000000000000000000001 /* AgentRunMap */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F10000000000000000000004 /* Build configuration list for PBXNativeTarget "AgentRunMap" */;
+			buildPhases = (
+				F10000000000000000000002 /* Sources */,
+				D10000000000000000000001 /* Frameworks */,
+				F10000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AgentRunMap;
+			productName = AgentRunMap;
+			productReference = C10000000000000000000001 /* AgentRunMap.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F10000000000000000000005 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1620;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+					F10000000000000000000001 = {
+						CreatedOnToolsVersion = 16.2;
+					};
+				};
+			};
+			buildConfigurationList = F10000000000000000000006 /* Build configuration list for PBXProject "AgentRunMap" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E10000000000000000000001;
+			productRefGroup = E10000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F10000000000000000000001 /* AgentRunMap */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F10000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000007 /* Assets.xcassets in Resources */,
+				A1000000000000000000000E /* codex_run_graph.py in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F10000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* AgentRunMapApp.swift in Sources */,
+				A10000000000000000000002 /* AppModel.swift in Sources */,
+				A10000000000000000000003 /* RunGraphModels.swift in Sources */,
+				A1000000000000000000000A /* StationTitle.swift in Sources */,
+				A10000000000000000000004 /* GraphScriptRunner.swift in Sources */,
+				A1000000000000000000000B /* OpenAITitleEnhancer.swift in Sources */,
+				A10000000000000000000005 /* MenuBarPopoverView.swift in Sources */,
+				A10000000000000000000006 /* RunMapView.swift in Sources */,
+				A10000000000000000000008 /* MetroGraphModels.swift in Sources */,
+				A10000000000000000000009 /* MetroMapView.swift in Sources */,
+				A1000000000000000000000C /* FailurePath.swift in Sources */,
+				A1000000000000000000000D /* ToolIOFormatter.swift in Sources */,
+				A1000000000000000000000F /* RunGraphMarkdown.swift in Sources */,
+				A10000000000000000000010 /* CodexCLI.swift in Sources */,
+				A10000000000000000000011 /* TerminalLauncher.swift in Sources */,
+				A10000000000000000000012 /* CodexAppServerClient.swift in Sources */,
+				A10000000000000000000013 /* ApplyPatchParser.swift in Sources */,
+				A10000000000000000000014 /* DiskFilmstripView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		F10000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F10000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		F10000000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AgentRunMap/AgentRunMap.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AgentRunMap/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.AgentRunMap;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F10000000000000000000010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AgentRunMap/AgentRunMap.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AgentRunMap/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.AgentRunMap;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F10000000000000000000004 /* Build configuration list for PBXNativeTarget "AgentRunMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10000000000000000000009 /* Debug */,
+				F10000000000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F10000000000000000000006 /* Build configuration list for PBXProject "AgentRunMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10000000000000000000007 /* Debug */,
+				F10000000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = F10000000000000000000005 /* Project object */;
+}

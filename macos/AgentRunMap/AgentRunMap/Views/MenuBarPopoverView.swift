@@ -1,0 +1,235 @@
+import AppKit
+import SwiftUI
+
+struct MenuBarPopoverView: View {
+    @EnvironmentObject private var appModel: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            sessionList
+            Divider()
+            footer
+        }
+        .task {
+            if appModel.sessions.isEmpty {
+                await appModel.refreshSessions()
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            // App mark — metro glyph on an accent gradient tile
+            Image(systemName: "tram.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(
+                    LinearGradient(
+                        colors: [Color.accentColor, Color.accentColor.opacity(0.72)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .shadow(color: Color.accentColor.opacity(0.35), radius: 4, y: 2)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Agent Run Map")
+                    .font(.headline)
+                Text("Codex sessions")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                Task { await appModel.refreshSessions() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Color.secondary.opacity(0.10), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(appModel.isLoadingList)
+            .help("Refresh session list")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var sessionList: some View {
+        if appModel.isLoadingList && appModel.sessions.isEmpty {
+            ProgressView("Scanning ~/.codex/sessions…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding()
+        } else if let err = appModel.listError {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Could not load sessions", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.orange)
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Text("Script: \(appModel.scriptPathDescription)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .textSelection(.enabled)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if appModel.sessions.isEmpty {
+            ContentUnavailableView(
+                "No Codex sessions",
+                systemImage: "tray",
+                description: Text("Run a Codex agent, then refresh.")
+            )
+        } else {
+            List(appModel.sessions) { session in
+                Button {
+                    Task {
+                        openMapWindow()
+                        await appModel.openSession(session)
+                    }
+                } label: {
+                    SessionRowView(
+                        session: session,
+                        displayTitle: appModel.listLabel(for: session),
+                        isLive: appModel.isLiveSession && appModel.openRolloutPath == session.path
+                    )
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Open map") {
+                        Task {
+                            openMapWindow()
+                            await appModel.openSession(session)
+                        }
+                    }
+                    Divider()
+                    Button("Resume in Terminal") {
+                        appModel.resumeSessionSummary(session)
+                    }
+                    .disabled(session.sessionId == nil || session.sessionId?.isEmpty == true)
+                    Button("Fork in Terminal") {
+                        appModel.forkSessionSummary(session)
+                    }
+                    .disabled(session.sessionId == nil || session.sessionId?.isEmpty == true)
+                    Divider()
+                    Button("Reveal rollout in Finder") {
+                        appModel.revealSessionSummary(session)
+                    }
+                }
+            }
+            .listStyle(.inset)
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Text("\(appModel.sessions.count)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.10), in: Capsule())
+            Text("recent")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Spacer()
+            SettingsLink {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Settings")
+            Button {
+                openMapWindow()
+            } label: {
+                Label("Open map window", systemImage: "macwindow")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.bar)
+    }
+
+    /// Menu-bar extras do not automatically activate the app when they open a
+    /// separate scene, so explicitly bring the map window to the foreground.
+    private func openMapWindow() {
+        openWindow(id: "run-map")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+struct SessionRowView: View {
+    let session: SessionSummary
+    /// Precomputed one-line title (with fork numbers when titles collide).
+    var displayTitle: String
+    var isLive = false
+
+    var body: some View {
+        // Single row: title (+ fork number) · relative age (no seconds)
+        HStack(alignment: .center, spacing: 10) {
+            Text(displayTitle)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isLive {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: Color.green.opacity(0.65), radius: 3)
+                    .help("Session in progress · updating live")
+            }
+
+            // Refresh once a minute so age stays useful without ticking seconds.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text(SessionAgeFormatting.string(from: session.modified, now: context.date))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .help(session.cwd ?? session.path)
+    }
+}
+
+/// Compact session age: minutes / hours / days — never seconds.
+enum SessionAgeFormatting {
+    private static let formatter: DateComponentsFormatter = {
+        let f = DateComponentsFormatter()
+        f.allowedUnits = [.year, .month, .weekOfMonth, .day, .hour, .minute]
+        f.maximumUnitCount = 1
+        f.unitsStyle = .abbreviated
+        f.collapsesLargestUnit = true
+        return f
+    }()
+
+    static func string(from date: Date, now: Date = .now) -> String {
+        let elapsed = now.timeIntervalSince(date)
+        if elapsed < 60 {
+            return "just now"
+        }
+        if let s = formatter.string(from: date, to: now), !s.isEmpty {
+            return s
+        }
+        return "just now"
+    }
+}
