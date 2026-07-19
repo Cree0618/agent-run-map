@@ -13,7 +13,7 @@ Use this checklist before the repository's first public push or release.
   and assets may be released under it.
 - [x] Use the public repository name `agent-run-map`.
 - [x] Replace tracked worked examples with synthetic paths, IDs, and prompts.
-- [ ] Push to a temporary private repository first and require all CI jobs to
+- [x] Push to a temporary private repository first and require all CI jobs to
   pass from a clean GitHub checkout.
 
 If a later scan finds a private export in a reachable ref, one common rewrite
@@ -33,7 +33,7 @@ old history.
 - [x] Build the unsigned **Release** configuration from a clean clone.
 - [ ] Complete `docs/beta-testing.md` on a second macOS account or machine.
 - [x] Confirm the README clearly says that this is a source-only beta.
-- [ ] Create a prerelease such as `v0.1.0-beta.1`, with known limitations and
+- [x] Create a prerelease such as `v0.1.0-beta.1`, with known limitations and
   privacy guidance in the release notes.
 
 ## Recommended GitHub settings
