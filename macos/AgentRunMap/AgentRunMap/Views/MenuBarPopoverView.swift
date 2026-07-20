@@ -143,6 +143,28 @@ struct MenuBarPopoverView: View {
             Text("recent")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+            if appModel.canLoadMoreSessions {
+                Button {
+                    Task { await appModel.loadMoreSessions() }
+                } label: {
+                    if appModel.isLoadingMoreSessions {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text("Load more")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(appModel.isLoadingMoreSessions)
+                .help("Load 50 older sessions")
+            }
+            if let error = appModel.loadMoreSessionsError {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .help(error)
+            }
             Spacer()
             SettingsLink {
                 Image(systemName: "gearshape")
@@ -178,15 +200,42 @@ struct SessionRowView: View {
     var displayTitle: String
     var isLive = false
 
+    private var titleParts: (title: String, duplicateNumber: String?) {
+        guard let range = displayTitle.range(
+            of: #"\s+\((\d+)\)$"#,
+            options: .regularExpression
+        ) else {
+            return (displayTitle, nil)
+        }
+        let number = displayTitle[range].filter { $0.isNumber }
+        let title = displayTitle[..<range.lowerBound]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (title, number.isEmpty ? nil : String(number))
+    }
+
+    private var sessionContext: String {
+        let timestamp = session.modified.formatted(
+            .dateTime.month(.abbreviated).day().hour().minute()
+        )
+        return "\(session.projectName) · \(timestamp)"
+    }
+
     var body: some View {
-        // Single row: title (+ fork number) · relative age (no seconds)
-        HStack(alignment: .center, spacing: 10) {
-            Text(displayTitle)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleParts.title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Text(sessionContext)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if isLive {
                 Circle()
@@ -194,6 +243,28 @@ struct SessionRowView: View {
                     .frame(width: 7, height: 7)
                     .shadow(color: Color.green.opacity(0.65), radius: 3)
                     .help("Session in progress · updating live")
+            }
+
+            if session.isSubagent {
+                Text("SUB")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.purple)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .background(Color.purple.opacity(0.12), in: Capsule())
+                    .layoutPriority(1)
+                    .help("Sub-agent session")
+            }
+
+            if let duplicateNumber = titleParts.duplicateNumber {
+                Text("#\(duplicateNumber)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                    .layoutPriority(1)
+                    .help("Session \(duplicateNumber) with this title")
             }
 
             // Refresh once a minute so age stays useful without ticking seconds.
@@ -205,8 +276,10 @@ struct SessionRowView: View {
                     .layoutPriority(1)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(displayTitle), \(sessionContext)")
         .help(session.cwd ?? session.path)
     }
 }

@@ -97,7 +97,12 @@ class CodexRunGraphTests(unittest.TestCase):
                         json.dumps(
                             {
                                 "type": "session_meta",
-                                "payload": {"id": "session-id", "cwd": "/tmp/project"},
+                                "payload": {
+                                    "id": "session-id",
+                                    "cwd": "/tmp/project",
+                                    "thread_source": "subagent",
+                                    "source": {"subagent": {"other": "guardian"}},
+                                },
                             }
                         ),
                     ]
@@ -112,6 +117,7 @@ class CodexRunGraphTests(unittest.TestCase):
             payload = json.loads(stdout.getvalue())
             self.assertEqual(status, 0)
             self.assertEqual(payload["sessions"][0]["session_id"], "session-id")
+            self.assertTrue(payload["sessions"][0]["is_subagent"])
 
     def test_invalid_duration_does_not_abort_parse(self):
         path = self.write_rollout(

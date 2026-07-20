@@ -9,6 +9,9 @@ final class AppModel: ObservableObject {
     @Published var sessionListLabels: [String: String] = [:]
     @Published var isLoadingList = false
     @Published var listError: String?
+    @Published private(set) var isLoadingMoreSessions = false
+    @Published private(set) var canLoadMoreSessions = false
+    @Published private(set) var loadMoreSessionsError: String?
 
     @Published var selectedSession: SessionSummary?
     @Published var graph: RunGraphPayload?
@@ -62,6 +65,10 @@ final class AppModel: ObservableObject {
     private var titleEnhancementRequestID: UUID?
     private var liveTailTask: Task<Void, Never>?
     private var monitoredRolloutPath: String?
+    private var sessionListLimit = AppModel.initialSessionListLimit
+
+    private static let initialSessionListLimit = 30
+    private static let sessionListPageSize = 50
 
     private struct RolloutFingerprint: Equatable {
         let size: UInt64
@@ -124,15 +131,61 @@ final class AppModel: ObservableObject {
     func refreshSessions() async {
         isLoadingList = true
         listError = nil
+        loadMoreSessionsError = nil
         defer { isLoadingList = false }
         do {
-            sessions = try await runner.listSessions()
+            try await replaceSessionList(limit: sessionListLimit)
+        } catch {
+            if sessions.isEmpty {
+                listError = error.localizedDescription
+                sessionListLabels = [:]
+                canLoadMoreSessions = false
+            } else {
+                loadMoreSessionsError = "Refresh failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Expand the recent-session window while keeping the list sorted by the parser.
+    func loadMoreSessions() async {
+        guard canLoadMoreSessions, !isLoadingMoreSessions, !isLoadingList else { return }
+        isLoadingMoreSessions = true
+        loadMoreSessionsError = nil
+        defer { isLoadingMoreSessions = false }
+
+        let nextLimit = sessionListLimit + Self.sessionListPageSize
+        do {
+            try await replaceSessionList(limit: nextLimit)
+            sessionListLimit = nextLimit
+        } catch {
+            loadMoreSessionsError = error.localizedDescription
+        }
+    }
+
+    /// Load the full index before applying a project filter so older matches are included.
+    func loadAllSessionsForFiltering() async {
+        guard canLoadMoreSessions, !isLoadingMoreSessions, !isLoadingList else { return }
+        isLoadingMoreSessions = true
+        loadMoreSessionsError = nil
+        defer { isLoadingMoreSessions = false }
+
+        do {
+            let fetched = try await runner.listSessions(limit: 0)
+            sessions = fetched
+            canLoadMoreSessions = false
+            sessionListLimit = max(Self.initialSessionListLimit, fetched.count)
             sessionListLabels = SessionListLabeler.labels(for: sessions)
         } catch {
-            listError = error.localizedDescription
-            sessions = []
-            sessionListLabels = [:]
+            loadMoreSessionsError = error.localizedDescription
         }
+    }
+
+    private func replaceSessionList(limit: Int) async throws {
+        // Ask for one extra row so the UI knows whether another page exists.
+        let fetched = try await runner.listSessions(limit: limit + 1)
+        sessions = Array(fetched.prefix(limit))
+        canLoadMoreSessions = fetched.count > limit
+        sessionListLabels = SessionListLabeler.labels(for: sessions)
     }
 
     /// One-line label for the sessions sidebar / popover.

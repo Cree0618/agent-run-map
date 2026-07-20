@@ -12,6 +12,7 @@ struct SessionSummary: Codable, Identifiable, Hashable, Sendable {
     let sessionId: String?
     let title: String
     let cwd: String?
+    let isSubagent: Bool
     let sizeKb: Int
     let mtime: Double
 
@@ -20,8 +21,20 @@ struct SessionSummary: Codable, Identifiable, Hashable, Sendable {
         case sessionId = "session_id"
         case title
         case cwd
+        case isSubagent = "is_subagent"
         case sizeKb = "size_kb"
         case mtime
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        path = try container.decode(String.self, forKey: .path)
+        sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+        title = try container.decode(String.self, forKey: .title)
+        cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
+        isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
+        sizeKb = try container.decode(Int.self, forKey: .sizeKb)
+        mtime = try container.decode(Double.self, forKey: .mtime)
     }
 
     var projectName: String {

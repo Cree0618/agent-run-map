@@ -2664,6 +2664,7 @@ def main(argv: list[str] | None = None) -> int:
                 title = None
                 session_id = None
                 cwd = None
+                is_subagent = False
                 saw_session_meta = False
                 m = re.search(
                     r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
@@ -2692,6 +2693,14 @@ def main(argv: list[str] | None = None) -> int:
                             saw_session_meta = True
                             session_id = payload.get("id") or session_id
                             cwd = payload.get("cwd") or cwd
+                            source = payload.get("source")
+                            is_subagent = (
+                                payload.get("thread_source") == "subagent"
+                                or (
+                                    isinstance(source, dict)
+                                    and "subagent" in source
+                                )
+                            )
                         if (
                             rtype == "event_msg"
                             and isinstance(payload, dict)
@@ -2709,6 +2718,7 @@ def main(argv: list[str] | None = None) -> int:
                         "session_id": session_id,
                         "title": title or p.name,
                         "cwd": cwd,
+                        "is_subagent": is_subagent,
                         "size_kb": st.st_size // 1024,
                         "mtime": st.st_mtime,
                     }

@@ -10,53 +10,113 @@ struct RunMapView: View {
         var id: String { rawValue }
     }
 
+    private enum SessionScope: String, CaseIterable, Identifiable {
+        case main = "Main"
+        case all = "All"
+        case subagents = "Sub-agents"
+
+        var id: String { rawValue }
+    }
+
+    private struct SessionDateSection: Identifiable {
+        let id: String
+        let title: String
+        var sessions: [SessionSummary]
+    }
+
     @EnvironmentObject private var appModel: AppModel
     @State private var selectedNodeId: String?
     /// Stack of prior detail selections when drilling into tool groups / children.
     @State private var detailHistory: [String] = []
     @State private var presentation: Presentation = .metro
+    @State private var sessionSearch = ""
+    @State private var sessionScope: SessionScope = .main
+    @State private var selectedProject = ""
     /// Consent is scoped to one session and one app run; it is never persisted globally.
     @State private var aiTitlesConfirmedSessionId: String?
     @State private var showAITitlesPrivacyConfirmation = false
 
     var body: some View {
         NavigationSplitView {
-            // Optional: session picker inside the window
-            List(appModel.sessions, selection: bindingSelection) { session in
-                SessionRowView(
-                    session: session,
-                    displayTitle: appModel.listLabel(for: session),
-                    isLive: appModel.isLiveSession && appModel.openRolloutPath == session.path
-                )
-                .tag(session.path)
-                .contextMenu {
-                    Button("Resume in Terminal") {
-                        appModel.resumeSessionSummary(session)
+            VStack(spacing: 0) {
+                sessionBrowserControls
+                Divider()
+
+                List(selection: bindingSelection) {
+                    ForEach(sessionDateSections) { section in
+                        Section(section.title) {
+                            ForEach(section.sessions) { session in
+                                SessionRowView(
+                                    session: session,
+                                    displayTitle: appModel.listLabel(for: session),
+                                    isLive: appModel.isLiveSession
+                                        && appModel.openRolloutPath == session.path
+                                )
+                                .tag(session.path)
+                                .contextMenu {
+                                    Button("Resume in Terminal") {
+                                        appModel.resumeSessionSummary(session)
+                                    }
+                                    .disabled(session.sessionId == nil || session.sessionId?.isEmpty == true)
+                                    Button("Fork in Terminal") {
+                                        appModel.forkSessionSummary(session)
+                                    }
+                                    .disabled(session.sessionId == nil || session.sessionId?.isEmpty == true)
+                                    Divider()
+                                    Button("Reveal rollout in Finder") {
+                                        appModel.revealSessionSummary(session)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    .disabled(session.sessionId == nil || session.sessionId?.isEmpty == true)
-                    Button("Fork in Terminal") {
-                        appModel.forkSessionSummary(session)
-                    }
-                    .disabled(session.sessionId == nil || session.sessionId?.isEmpty == true)
-                    Divider()
-                    Button("Reveal rollout in Finder") {
-                        appModel.revealSessionSummary(session)
+                }
+                .listStyle(.sidebar)
+                .overlay {
+                    if filteredSessions.isEmpty && !appModel.isLoadingList {
+                        ContentUnavailableView(
+                            appModel.sessions.isEmpty ? "No sessions" : "No matching sessions",
+                            systemImage: appModel.sessions.isEmpty ? "tray" : "magnifyingglass",
+                            description: Text(
+                                appModel.sessions.isEmpty
+                                    ? "Run a Codex agent, then refresh."
+                                    : "Change the search, scope, or project filter."
+                            )
+                        )
                     }
                 }
             }
             .navigationTitle("Sessions")
-            .overlay {
-                if appModel.sessions.isEmpty && !appModel.isLoadingList {
-                    Text("Open a session from the menu bar")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding()
-                }
-            }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     Divider()
+                    if appModel.canLoadMoreSessions {
+                        Button {
+                            Task { await appModel.loadMoreSessions() }
+                        } label: {
+                            if appModel.isLoadingMoreSessions {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                Label("Load 50 older sessions", systemImage: "clock.arrow.circlepath")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .disabled(appModel.isLoadingMoreSessions)
+                    }
+                    if let error = appModel.loadMoreSessionsError {
+                        Text(error)
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
+                    }
                     Toggle("Full turns (no highlights)", isOn: $appModel.useFullTurns)
                         .font(.caption)
                         .padding(.horizontal, 12)
@@ -106,6 +166,141 @@ struct RunMapView: View {
         } message: {
             Text("Sanitized station labels, kind/status, tool counts, and file basenames are sent through your Codex CLI login. Commands, summaries, session IDs, full paths, and tool I/O stay local. Codex runs without local or web tools.")
         }
+    }
+
+    private var sessionBrowserControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Search conversations", text: $sessionSearch)
+                    .textFieldStyle(.plain)
+                if !sessionSearch.isEmpty {
+                    Button {
+                        sessionSearch = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear search")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
+
+            Picker("Session type", selection: $sessionScope) {
+                ForEach(SessionScope.allCases) { scope in
+                    Text(scope.rawValue).tag(scope)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            HStack(spacing: 8) {
+                Picker("Project", selection: $selectedProject) {
+                    Text("All projects").tag("")
+                    ForEach(availableProjects, id: \.self) { project in
+                        Text(project).tag(project)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .onChange(of: selectedProject) { _, project in
+                    guard !project.isEmpty else { return }
+                    Task { await appModel.loadAllSessionsForFiltering() }
+                }
+
+                Spacer(minLength: 0)
+
+                if appModel.isLoadingMoreSessions && !selectedProject.isEmpty {
+                    HStack(spacing: 4) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("Loading older…")
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text(
+                        appModel.canLoadMoreSessions
+                            ? "\(filteredSessions.count) shown"
+                            : "\(filteredSessions.count) total"
+                    )
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(.bar)
+    }
+
+    private var availableProjects: [String] {
+        Array(Set(appModel.sessions.map(\.projectName).filter { $0 != "—" }))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private var filteredSessions: [SessionSummary] {
+        let query = sessionSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return appModel.sessions.filter { session in
+            let matchesScope: Bool
+            switch sessionScope {
+            case .main:
+                matchesScope = !session.isSubagent
+            case .all:
+                matchesScope = true
+            case .subagents:
+                matchesScope = session.isSubagent
+            }
+            guard matchesScope else { return false }
+            guard selectedProject.isEmpty || session.projectName == selectedProject else {
+                return false
+            }
+            guard !query.isEmpty else { return true }
+            return [
+                session.title,
+                appModel.listLabel(for: session),
+                session.projectName,
+                session.cwd ?? "",
+                session.sessionId ?? "",
+            ].contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    private var sessionDateSections: [SessionDateSection] {
+        var sections: [SessionDateSection] = []
+        var indexByID: [String: Int] = [:]
+        for session in filteredSessions {
+            let group = sessionDateGroup(for: session.modified)
+            if let index = indexByID[group.id] {
+                sections[index].sessions.append(session)
+            } else {
+                indexByID[group.id] = sections.count
+                sections.append(SessionDateSection(id: group.id, title: group.title, sessions: [session]))
+            }
+        }
+        return sections
+    }
+
+    private func sessionDateGroup(for date: Date) -> (id: String, title: String) {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            return ("today", "Today")
+        }
+        if calendar.isDateInYesterday(date) {
+            return ("yesterday", "Yesterday")
+        }
+        if let sevenDaysAgo = calendar.date(byAdding: .day, value: -7, to: .now),
+           date >= sevenDaysAgo
+        {
+            return ("previous-seven-days", "Previous 7 Days")
+        }
+        let monthID = date.formatted(.dateTime.year().month(.twoDigits))
+        let monthTitle = date.formatted(.dateTime.year().month(.wide))
+        return (monthID, monthTitle)
     }
 
     /// Prefer Goal so the detail pane is filled after load / session switch.
@@ -348,21 +543,6 @@ struct RunMapView: View {
 
                 Divider()
                     .frame(height: 26)
-
-                if !appModel.sessionNavStack.isEmpty {
-                    Button {
-                        Task { await appModel.popSessionNavigation() }
-                    } label: {
-                        Label(
-                            appModel.sessionNavStack.last.map { "Parent: \($0.title)" } ?? "Parent session",
-                            systemImage: "arrow.uturn.backward"
-                        )
-                        .labelStyle(.titleAndIcon)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .help("Return to the parent session after opening a subagent")
-                }
 
                 Button {
                     if aiTitlesConfirmedSessionId == appModel.graph?.session.sessionId {
@@ -733,6 +913,29 @@ struct NodeDetailView: View {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                // MARK: Parent run (when viewing a child sub-agent session)
+                if let parent = appModel.sessionNavStack.last {
+                    Button {
+                        Task { await appModel.popSessionNavigation() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.left")
+                                .font(.body.weight(.semibold))
+                            Text("Back to parent run")
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(appModel.isLoadingGraph)
+                    .help("Return to parent: \(parent.title)")
+                }
+
                 // MARK: Back (when drilled into a child from Contained work / tool groups)
                 if canGoBack {
                     Button(action: onBack) {
