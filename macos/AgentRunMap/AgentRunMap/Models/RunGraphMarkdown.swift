@@ -35,9 +35,12 @@ enum RunGraphMarkdown {
             byId: byId,
             throughNodeId: throughNodeId ?? focusNodeId
         )
-        let scopedSpine = spineCutoff.map {
+        let fullScopedSpine = spineCutoff.map {
             prefixSpine(graph.spine, through: $0, byId: byId)
         } ?? graph.spine
+        let scopedSpine = spineCutoff == nil
+            ? fullScopedSpine
+            : limitedSpine(fullScopedSpine, byId: byId, maxTurns: maxSpineTurns)
         let scopedNodeIDs: Set<String>
         if spineCutoff != nil {
             // Goal.children points at every spine station, so seed its id but do
@@ -188,7 +191,9 @@ enum RunGraphMarkdown {
         lines += ["", "## Execution narrative", ""]
         let visible: [String]
         if spineCutoff != nil {
-            // For station-scoped handoffs, keep a contiguous prefix (no middle elision).
+            // Keep the focus and a bounded amount of prior context. The scoped
+            // node set uses the same limited spine, so files and failure
+            // evidence cannot grow with an unbounded session prefix either.
             visible = scopedSpine
         } else {
             visible = limitedSpine(graph.spine, byId: byId, maxTurns: maxSpineTurns)

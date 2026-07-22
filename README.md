@@ -99,6 +99,9 @@ List recent sessions:
 python3 scripts/codex_run_graph.py --list
 ```
 
+The macOS app checks recent sessions every two seconds. New chats and subagents
+appear without a manual refresh, and every running row shows a live indicator.
+
 Render the latest substantial session in the terminal:
 
 ```bash

@@ -32,9 +32,8 @@ struct DiskFilmstripView: View {
     }
 
     private var selectedTouch: DiskTouch? {
-        guard let selectedTouchId else { return filteredTouches.first ?? disk.touches.first }
-        return disk.touches.first(where: { $0.id == selectedTouchId })
-            ?? filteredTouches.first
+        guard let selectedTouchId else { return filteredTouches.first }
+        return filteredTouches.first(where: { $0.id == selectedTouchId })
     }
 
     var body: some View {
@@ -112,17 +111,10 @@ struct DiskFilmstripView: View {
                 selectedNodeId = touch.nodeId
             }
             .onAppear {
-                if selectedTouchId == nil {
-                    selectedTouchId = filteredTouches.first?.id ?? disk.touches.first?.id
-                }
-                // Sync station selection when arriving with a pre-selected touch
-                // (e.g. inspector Disk changes → open filmstrip).
-                if let selectedTouchId,
-                   let touch = disk.touches.first(where: { $0.id == selectedTouchId })
-                {
-                    selectedNodeId = touch.nodeId
-                }
+                syncSelectionToFilters()
             }
+            .onChange(of: filterOp) { _, _ in syncSelectionToFilters() }
+            .onChange(of: search) { _, _ in syncSelectionToFilters() }
         }
         .background(Color(nsColor: .controlBackgroundColor))
     }
@@ -152,6 +144,17 @@ struct DiskFilmstripView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+    }
+
+    /// Keep the detail pane and graph selection inside the visible result set.
+    private func syncSelectionToFilters() {
+        guard let first = filteredTouches.first else {
+            selectedTouchId = nil
+            return
+        }
+        let touch = filteredTouches.first(where: { $0.id == selectedTouchId }) ?? first
+        selectedTouchId = touch.id
+        selectedNodeId = touch.nodeId
     }
 
     private var summaryLine: String {
@@ -321,7 +324,13 @@ struct DiskFilmstripView: View {
 
     private var diffPane: some View {
         Group {
-            if let touch = selectedTouch {
+            if filteredTouches.isEmpty {
+                ContentUnavailableView(
+                    "No matching changes",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Change the path search or operation filter.")
+                )
+            } else if let touch = selectedTouch {
                 VStack(spacing: 0) {
                     diffHeader(touch)
                     Divider()

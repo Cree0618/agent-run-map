@@ -119,6 +119,50 @@ class CodexRunGraphTests(unittest.TestCase):
             self.assertEqual(payload["sessions"][0]["session_id"], "session-id")
             self.assertTrue(payload["sessions"][0]["is_subagent"])
 
+    def test_session_listing_reports_latest_task_state_past_title_window(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            home = Path(temp_dir)
+            sessions = home / ".codex" / "sessions" / "2026" / "01" / "01"
+            sessions.mkdir(parents=True)
+            rollout = sessions / "rollout-2026-01-01T00-00-00-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"
+            records = [
+                {
+                    "type": "session_meta",
+                    "payload": {"id": "session-id", "cwd": "/tmp/project"},
+                },
+                {
+                    "type": "event_msg",
+                    "payload": {"type": "task_started", "turn_id": "turn-1"},
+                },
+                {
+                    "type": "response_item",
+                    "payload": {"type": "message", "content": "x" * 600_000},
+                },
+            ]
+            rollout.write_text(
+                "\n".join(json.dumps(record) for record in records), encoding="utf-8"
+            )
+
+            stdout = StringIO()
+            with patch.object(graph.Path, "home", return_value=home), redirect_stdout(stdout):
+                status = graph.main(["--list", "--json"])
+
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(status, 0)
+            self.assertTrue(payload["sessions"][0]["in_progress"])
+
+            with rollout.open("a", encoding="utf-8") as fh:
+                fh.write(
+                    "\n"
+                    + json.dumps(
+                        {
+                            "type": "event_msg",
+                            "payload": {"type": "task_complete", "turn_id": "turn-1"},
+                        }
+                    )
+                )
+            self.assertFalse(graph.rollout_in_progress(rollout))
+
     def test_invalid_duration_does_not_abort_parse(self):
         path = self.write_rollout(
             [
@@ -398,6 +442,102 @@ class CodexRunGraphTests(unittest.TestCase):
         self.assertEqual(disk["touch_count"], 2)
         self.assertEqual(len({touch["id"] for touch in disk["touches"]}), 2)
 
+    def test_build_disk_index_keeps_files_after_capped_patch_preview(self):
+        patch_text = (
+            "*** Begin Patch\n"
+            "*** Update File: first.py\n"
+            + ("+" + "x" * 100 + "\n") * 65
+            + "*** Update File: later.py\n"
+            "+new\n"
+            "*** End Patch\n"
+        )
+        event = graph.normalize_tool_call_events(
+            "apply_patch",
+            patch_text,
+            call_id="large-patch",
+            seq=5,
+            ts="2026-01-01T00:00:10Z",
+        )[0]
+        self.assertGreater(len(patch_text), 6_000)
+        self.assertEqual(event.files, ["first.py", "later.py"])
+        self.assertNotIn("*** Update File: later.py", event.input_text)
+
+        node = graph.GraphNode(
+            id="turn_1_edit_1",
+            kind="edit",
+            title="Large patch",
+            status="done",
+            ts_start=event.ts,
+            ts_end=event.ts,
+            files=event.files,
+            tool_io=[
+                {
+                    "seq": event.seq,
+                    "call_id": event.call_id,
+                    "family": event.tool_family,
+                    "files": event.files,
+                    "input": event.input_text,
+                    "status": "ok",
+                }
+            ],
+        )
+
+        disk = graph.build_disk_index([node])
+
+        self.assertEqual(
+            {touch["path"] for touch in disk["touches"]},
+            {"first.py", "later.py"},
+        )
+
+    def test_child_cap_keeps_every_subagent_as_direct_branch(self):
+        events = []
+        for seq, command in enumerate(
+            ["rg alpha", "python -m unittest", "rg beta", "python -m pytest"],
+        ):
+            events.append(
+                graph.Event(
+                    id=f"e{seq}",
+                    seq=seq,
+                    ts=f"2026-01-01T00:00:0{seq}Z",
+                    kind="tool_call",
+                    title=command,
+                    tool_family="command",
+                    command=command,
+                    status="ok",
+                )
+            )
+        for index, name in enumerate(("parser", "swift_logic", "swift_ui"), start=4):
+            events.append(
+                graph.Event(
+                    id=f"e{index}",
+                    seq=index,
+                    ts=f"2026-01-01T00:00:0{index}Z",
+                    kind="subagent_start",
+                    title=f"subagent started: /root/{name}",
+                    tool_family="spawn_agent",
+                    child_session_id=f"child-{name}",
+                    agent_path=f"/root/{name}",
+                    status="active",
+                )
+            )
+
+        direct, nested = graph.compress_window(
+            events,
+            0,
+            len(events),
+            "plan_0",
+            "plan_0",
+        )
+
+        direct_subagents = [node for node in direct if node.kind == "subagent"]
+        self.assertEqual(len(direct_subagents), 3)
+        self.assertEqual(
+            {node.child_session_id for node in direct_subagents},
+            {"child-parser", "child-swift_logic", "child-swift_ui"},
+        )
+        self.assertTrue(any(node.kind == "cluster" for node in direct))
+        self.assertFalse(any(node.kind == "subagent" for node in nested))
+
     def test_exec_envelope_wins_over_exit_code_text_in_stdout(self):
         output = [
             {"type": "input_text", "text": "Script completed\nWall time 0.1 seconds\nOutput:\n"},
@@ -430,6 +570,449 @@ class CodexRunGraphTests(unittest.TestCase):
         self.assertEqual(step.tool_calls, 1)
         self.assertEqual(step.files, ["app.py"])
         self.assertTrue(any(node.kind == "edit" for node in nodes))
+
+    def test_plan_title_aliases_match_rewritten_wording(self):
+        left = "Harden and speed up AI title generation"
+        right = "Speed up AI title generation and harden paths"
+        self.assertTrue(graph.titles_are_plan_aliases(left, right))
+        self.assertGreaterEqual(graph.plan_step_title_similarity(left, right), 0.55)
+        self.assertFalse(
+            graph.titles_are_plan_aliases(
+                "Inventory dirty worktrees",
+                "Run full tests and verify builds",
+            )
+        )
+
+    def test_quoted_plan_keys_decode_from_exec_wrapper(self):
+        wrapper = (
+            'tools.update_plan({explanation:"done","plan":['
+            '{"step":"Implement feature","status":"completed"},'
+            '{"step":"Run Python checks","status":"completed"}]})'
+        )
+
+        events = graph.normalize_tool_call_events(
+            "exec",
+            wrapper,
+            call_id="plan-call",
+            seq=1,
+            ts="2026-01-01T00:00:00Z",
+        )
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].kind, "plan_update")
+        self.assertEqual(
+            events[0].plan_steps,
+            [
+                {"id": "0", "step": "Implement feature", "status": "completed"},
+                {"id": "1", "step": "Run Python checks", "status": "completed"},
+            ],
+        )
+
+    def test_completed_final_verification_claims_trailing_check_block(self):
+        session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
+        events = [
+            graph.Event(
+                id="e0",
+                seq=0,
+                ts="2026-01-01T00:00:00Z",
+                kind="plan_update",
+                title="start",
+                plan_steps=[
+                    {"step": "Audit project", "status": "in_progress"},
+                    {"step": "Run Python checks and builds", "status": "pending"},
+                ],
+            ),
+            graph.Event(
+                id="e1",
+                seq=1,
+                ts="2026-01-01T00:00:01Z",
+                kind="tool_call",
+                title="rg TODO",
+                tool_family="command",
+                command="rg TODO",
+                status="ok",
+            ),
+            graph.Event(
+                id="e2",
+                seq=2,
+                ts="2026-01-01T00:00:02Z",
+                kind="tool_call",
+                title="python3 -m unittest",
+                tool_family="command",
+                command="python3 -m unittest discover -s tests -v",
+                status="ok",
+            ),
+            graph.Event(
+                id="e3",
+                seq=3,
+                ts="2026-01-01T00:00:03Z",
+                kind="tool_call",
+                title="xcodebuild",
+                tool_family="command",
+                command="xcodebuild -project App.xcodeproj build",
+                status="ok",
+            ),
+            graph.Event(
+                id="e4",
+                seq=4,
+                ts="2026-01-01T00:00:04Z",
+                kind="plan_update",
+                title="done",
+                plan_steps=[
+                    {"step": "Audit project", "status": "completed"},
+                    {"step": "Run Python checks and builds", "status": "completed"},
+                ],
+            ),
+        ]
+
+        nodes, _, _ = graph.build_graph(session, events)
+        steps = [node for node in nodes if node.kind == "plan_step"]
+        self.assertEqual(steps[0].tool_calls, 1)
+        self.assertEqual(steps[1].tool_calls, 2)
+        self.assertTrue(
+            any(
+                child.kind == "verify"
+                for child in nodes
+                if child.id in steps[1].children
+            )
+        )
+
+    def test_rewritten_plan_titles_still_attach_tools_to_spine_step(self):
+        """Later update_plan wording aliases onto the fullest spine snapshot."""
+        session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
+        events = [
+            graph.Event(
+                id="e0",
+                seq=0,
+                ts="2026-01-01T00:00:00Z",
+                kind="plan_update",
+                title="full plan",
+                plan_steps=[
+                    {
+                        "step": "Harden and speed up AI title generation",
+                        "status": "pending",
+                    },
+                    {
+                        "step": "Restrict rollout-driven links and file opening",
+                        "status": "pending",
+                    },
+                    {
+                        "step": "Run full tests and verify the worktree state",
+                        "status": "pending",
+                    },
+                ],
+            ),
+            # Shorter rewrite with different wording — must not replace the spine.
+            graph.Event(
+                id="e1",
+                seq=1,
+                ts="2026-01-01T00:00:01Z",
+                kind="plan_update",
+                title="rewritten titles",
+                plan_steps=[
+                    {
+                        "step": "Speed up AI title generation and harden paths",
+                        "status": "in_progress",
+                    },
+                    {
+                        "step": "Run tests and verify the worktree state",
+                        "status": "pending",
+                    },
+                ],
+            ),
+            graph.Event(
+                id="e2",
+                seq=2,
+                ts="2026-01-01T00:00:02Z",
+                kind="tool_call",
+                title="patch OpenAITitleEnhancer.swift",
+                tool_family="patch",
+                files=["OpenAITitleEnhancer.swift"],
+                status="ok",
+            ),
+            graph.Event(
+                id="e3",
+                seq=3,
+                ts="2026-01-01T00:00:03Z",
+                kind="plan_update",
+                title="title work done",
+                plan_steps=[
+                    {
+                        "step": "Speed up AI title generation and harden paths",
+                        "status": "completed",
+                    },
+                    {
+                        "step": "Run tests and verify the worktree state",
+                        "status": "in_progress",
+                    },
+                ],
+            ),
+            graph.Event(
+                id="e4",
+                seq=4,
+                ts="2026-01-01T00:00:04Z",
+                kind="tool_call",
+                title="python3 -m unittest",
+                tool_family="command",
+                command="python3 -m unittest discover -s tests -v",
+                status="ok",
+            ),
+        ]
+
+        nodes, spine, _ = graph.build_graph(session, events)
+        steps = [node for node in nodes if node.kind == "plan_step"]
+        self.assertEqual(len(steps), 3)
+        title_step, link_step, verify_step = steps
+
+        # Spine keeps the original fullest wording.
+        self.assertEqual(
+            title_step.title,
+            "Harden and speed up AI title generation",
+        )
+        self.assertEqual(title_step.status, "done")
+        self.assertEqual(title_step.tool_calls, 1)
+        self.assertEqual(title_step.files, ["OpenAITitleEnhancer.swift"])
+
+        # Middle step never became active under any alias.
+        self.assertEqual(link_step.tool_calls, 0)
+
+        self.assertEqual(verify_step.status, "active")
+        self.assertEqual(verify_step.tool_calls, 1)
+        self.assertEqual(spine[1:], [title_step.id, link_step.id, verify_step.id])
+
+    def test_empty_plan_update_does_not_end_active_step_window(self):
+        """Zero-step plan_update events are ignored for windows and spine."""
+        session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
+        events = [
+            graph.Event(
+                id="e0",
+                seq=0,
+                ts="2026-01-01T00:00:00Z",
+                kind="plan_update",
+                title="start",
+                plan_steps=[
+                    {"step": "Implement feature", "status": "in_progress"},
+                    {"step": "Run tests", "status": "pending"},
+                ],
+            ),
+            graph.Event(
+                id="e1",
+                seq=1,
+                ts="2026-01-01T00:00:01Z",
+                kind="tool_call",
+                title="patch app.py",
+                tool_family="patch",
+                files=["app.py"],
+                status="ok",
+            ),
+            # Malformed / empty plan payload mid-run must not close the window.
+            graph.Event(
+                id="e2",
+                seq=2,
+                ts="2026-01-01T00:00:02Z",
+                kind="plan_update",
+                title="empty",
+                plan_steps=[],
+            ),
+            graph.Event(
+                id="e3",
+                seq=3,
+                ts="2026-01-01T00:00:03Z",
+                kind="tool_call",
+                title="patch util.py",
+                tool_family="patch",
+                files=["util.py"],
+                status="ok",
+            ),
+            graph.Event(
+                id="e4",
+                seq=4,
+                ts="2026-01-01T00:00:04Z",
+                kind="plan_update",
+                title="done",
+                plan_steps=[
+                    {"step": "Implement feature", "status": "completed"},
+                    {"step": "Run tests", "status": "pending"},
+                ],
+            ),
+        ]
+
+        nodes, _, _ = graph.build_graph(session, events)
+        steps = [node for node in nodes if node.kind == "plan_step"]
+        self.assertEqual(len(steps), 2)
+        implement, tests = steps
+
+        self.assertEqual(implement.status, "done")
+        self.assertEqual(implement.tool_calls, 2)
+        self.assertEqual(implement.files, ["app.py", "util.py"])
+        self.assertEqual(tests.tool_calls, 0)
+
+    def test_unrelated_plan_rewrite_does_not_false_alias(self):
+        session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
+        events = [
+            graph.Event(
+                id="e0",
+                seq=0,
+                ts="2026-01-01T00:00:00Z",
+                kind="plan_update",
+                title="original",
+                plan_steps=[
+                    {
+                        "step": "Inventory dirty worktrees and branches",
+                        "status": "in_progress",
+                    },
+                    {
+                        "step": "Harden AI title generation paths",
+                        "status": "pending",
+                    },
+                    # Final step may absorb trailing work; keep title step non-final.
+                    {
+                        "step": "Run full tests and verify builds",
+                        "status": "pending",
+                    },
+                ],
+            ),
+            graph.Event(
+                id="e1",
+                seq=1,
+                ts="2026-01-01T00:00:01Z",
+                kind="tool_call",
+                title="git status",
+                tool_family="command",
+                command="git status --short",
+                status="ok",
+            ),
+            graph.Event(
+                id="e2",
+                seq=2,
+                ts="2026-01-01T00:00:02Z",
+                kind="plan_update",
+                title="new topic",
+                plan_steps=[
+                    {
+                        "step": "Build left-panel session search controls",
+                        "status": "in_progress",
+                    },
+                ],
+            ),
+            graph.Event(
+                id="e3",
+                seq=3,
+                ts="2026-01-01T00:00:03Z",
+                kind="tool_call",
+                title="patch RunMapView.swift",
+                tool_family="patch",
+                files=["RunMapView.swift"],
+                status="ok",
+            ),
+        ]
+
+        nodes, _, _ = graph.build_graph(session, events)
+        steps = [node for node in nodes if node.kind == "plan_step"]
+        inventory, title_step, verify_step, search_step = steps
+
+        self.assertEqual(inventory.tool_calls, 1)
+        self.assertNotIn("RunMapView.swift", inventory.files)
+        # Unrelated rewrite must not soft-alias onto the title-hardening station.
+        self.assertEqual(title_step.tool_calls, 0)
+        self.assertEqual(title_step.files, [])
+        # The final step stayed pending, so work from the next plan is not attached.
+        self.assertEqual(verify_step.tool_calls, 0)
+        self.assertEqual(verify_step.files, [])
+        self.assertEqual(inventory.status, "abandoned")
+        self.assertEqual(search_step.tool_calls, 1)
+        self.assertEqual(search_step.files, ["RunMapView.swift"])
+
+    def test_later_plan_period_keeps_earlier_subagent_and_tools(self):
+        session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
+        first_plan = [
+            {"step": "Audit parser", "status": "in_progress"},
+            {"step": "Run parser tests", "status": "pending"},
+        ]
+        events = [
+            graph.Event(
+                id="e0", seq=0, ts="2026-01-01T00:00:00Z",
+                kind="plan_update", title="first", plan_steps=first_plan,
+            ),
+            graph.Event(
+                id="e1", seq=1, ts="2026-01-01T00:00:01Z",
+                kind="tool_call", title="spawn_agent parser_audit",
+                tool_family="spawn_agent", status="active",
+            ),
+            graph.Event(
+                id="e2", seq=2, ts="2026-01-01T00:00:02Z",
+                kind="plan_update", title="first done",
+                plan_steps=[
+                    {"step": "Audit parser", "status": "completed"},
+                    {"step": "Run parser tests", "status": "pending"},
+                ],
+            ),
+            graph.Event(
+                id="e3", seq=3, ts="2026-01-01T00:00:03Z",
+                kind="plan_update", title="second",
+                plan_steps=[
+                    {"step": "Watch live sessions", "status": "in_progress"},
+                    {"step": "Build the macOS app", "status": "pending"},
+                ],
+            ),
+            graph.Event(
+                id="e4", seq=4, ts="2026-01-01T00:00:04Z",
+                kind="tool_call", title="patch AppModel.swift",
+                tool_family="patch", files=["AppModel.swift"], status="ok",
+            ),
+        ]
+
+        nodes, _, stats = graph.build_graph(session, events)
+        steps = [node for node in nodes if node.kind == "plan_step"]
+        subagents = [node for node in nodes if node.kind == "subagent"]
+
+        self.assertEqual([node.title for node in steps], [
+            "Audit parser", "Run parser tests", "Watch live sessions", "Build the macOS app"
+        ])
+        self.assertEqual(len(subagents), 1)
+        self.assertIn(subagents[0].id, steps[0].children)
+        self.assertEqual(steps[2].files, ["AppModel.swift"])
+        self.assertEqual(stats["subagent_count"], 1)
+
+    def test_highlights_remove_omitted_turns_from_nodes_and_stats(self):
+        session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
+        events = [
+            graph.Event(
+                id="e0", seq=0, ts="2026-01-01T00:00:00Z", kind="user_message",
+                title="Question", text="Question", status="ok",
+            ),
+            graph.Event(
+                id="e1", seq=1, ts="2026-01-01T00:00:01Z", kind="agent_message",
+                title="Answer", text="Answer", status="ok",
+            ),
+            graph.Event(
+                id="e2", seq=2, ts="2026-01-01T00:00:02Z", kind="user_message",
+                title="Run checks", text="Run checks", status="ok",
+            ),
+            graph.Event(
+                id="e3", seq=3, ts="2026-01-01T00:00:03Z", kind="tool_call",
+                title="python3 -m unittest", tool_family="command",
+                command="python3 -m unittest", status="ok",
+            ),
+        ]
+
+        nodes, spine, stats = graph.build_graph(session, events, highlights=True)
+
+        turns = [node for node in nodes if node.kind == "turn"]
+        self.assertEqual([node.title for node in turns], ["Run checks"])
+        self.assertEqual(spine, ["goal", turns[0].id])
+        self.assertEqual(stats["turn_count"], 1)
+        self.assertEqual(stats["turn_count_full"], 2)
+        self.assertEqual(stats["highlights_omitted"], 1)
+        goal = next(node for node in nodes if node.kind == "goal")
+        self.assertEqual(goal.children, [turns[0].id])
+
+    def test_empty_tool_output_is_unknown_without_explicit_success(self):
+        self.assertEqual(graph.result_status({}, ""), ("unknown", None))
+        self.assertEqual(
+            graph.result_status({"status": "completed"}, ""),
+            ("ok", 0),
+        )
 
     def test_aborted_turn_is_not_reported_done(self):
         session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")

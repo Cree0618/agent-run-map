@@ -37,7 +37,7 @@ if ! xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   build
 then
-  echo "Build failed. Re-run without quiet mode for full logs, or open the Xcode project:" >&2
+  echo "Build failed. Review the logs above, or open the Xcode project:" >&2
   echo "  open \"$repo_root/macos/AgentRunMap/AgentRunMap.xcodeproj\"" >&2
   exit 1
 fi

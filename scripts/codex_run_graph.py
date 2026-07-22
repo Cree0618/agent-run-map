@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import sys
 from collections import defaultdict
@@ -19,7 +20,9 @@ from typing import Any, Iterable
 
 VERIFY_RE = re.compile(
     r"pytest|unittest|cargo test|npm test|pnpm test|jest|vitest|"
-    r"go test|make test|\btsc\b|eslint|ruff|mypy|cmake --build",
+    r"go test|make test|\btsc\b|eslint|ruff|mypy|cmake --build|"
+    r"xcodebuild|swift (?:test|build)|py_compile|plutil(?:\s+-lint)?|"
+    r"git diff --check|(?:bash|zsh) -n",
     re.I,
 )
 EXPLORE_RE = re.compile(
@@ -312,7 +315,10 @@ def extract_plan_steps(args: Any) -> list[dict[str, str]]:
         steps = args.get("plan") or []
     elif isinstance(args, str):
         steps = []
-        for body in re.findall(r"\{([^{}]*\bstep\s*:[^{}]*)\}", args, re.S):
+        # Wrapped JavaScript may use object-literal keys (`step:`) or quoted
+        # JSON keys (`"step":`). Inspect each flat inner object and let
+        # _js_property handle both forms.
+        for body in re.findall(r"\{([^{}]*)\}", args, re.S):
             step = _js_property(body, "step")
             if not step:
                 continue
@@ -337,6 +343,236 @@ def extract_plan_steps(args: Any) -> list[dict[str, str]]:
             }
         )
     return out
+
+
+# Lightweight stopwords for plan-step title similarity (not full NLP).
+_PLAN_TITLE_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "of",
+        "to",
+        "for",
+        "in",
+        "on",
+        "with",
+        "up",
+        "into",
+        "from",
+        "by",
+        "at",
+        "as",
+        "is",
+        "are",
+        "be",
+        "all",
+        "any",
+        "its",
+        "their",
+        "this",
+        "that",
+        "over",
+        "out",
+        "via",
+        "per",
+    }
+)
+# Minimum Jaccard overlap (after stopword strip) to treat rewritten plan
+# step titles as the same spine station.
+_PLAN_TITLE_ALIAS_THRESHOLD = 0.55
+
+
+def normalize_plan_step_title(title: str | None) -> str:
+    """Collapse whitespace and case-fold a plan step title for comparison."""
+    return " ".join(str(title or "").split()).casefold()
+
+
+def _stem_plan_token(token: str) -> str:
+    """Very small plural stemmer so build/builds and test/tests still match."""
+    if len(token) > 4 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+def plan_step_tokens(title: str | None) -> frozenset[str]:
+    """Content tokens from a plan step title for soft alias matching."""
+    tokens = re.findall(r"[a-z0-9]+", normalize_plan_step_title(title))
+    return frozenset(
+        _stem_plan_token(token)
+        for token in tokens
+        if token not in _PLAN_TITLE_STOPWORDS and len(token) > 1
+    )
+
+
+def plan_step_title_similarity(left: str | None, right: str | None) -> float:
+    """Jaccard similarity of content tokens; 1.0 for exact normalized titles."""
+    if normalize_plan_step_title(left) == normalize_plan_step_title(right):
+        return 1.0
+    left_tokens = plan_step_tokens(left)
+    right_tokens = plan_step_tokens(right)
+    if not left_tokens or not right_tokens:
+        return 0.0
+    union = len(left_tokens | right_tokens)
+    if not union:
+        return 0.0
+    return len(left_tokens & right_tokens) / union
+
+
+def titles_are_plan_aliases(
+    left: str | None,
+    right: str | None,
+    *,
+    threshold: float = _PLAN_TITLE_ALIAS_THRESHOLD,
+) -> bool:
+    """True when two plan titles are exact or soft matches across rewrites."""
+    if normalize_plan_step_title(left) == normalize_plan_step_title(right):
+        return True
+    if plan_step_title_similarity(left, right) >= threshold:
+        return True
+    left_tokens = plan_step_tokens(left)
+    right_tokens = plan_step_tokens(right)
+    if not left_tokens or not right_tokens:
+        return False
+    shared = left_tokens & right_tokens
+    # Two distinctive tokens shared and covering half of the smaller title.
+    return len(shared) >= 2 and len(shared) >= 0.5 * min(len(left_tokens), len(right_tokens))
+
+
+def build_plan_step_alias_sets(
+    spine_titles: list[str],
+    plan_events: list[Event],
+    *,
+    threshold: float = _PLAN_TITLE_ALIAS_THRESHOLD,
+) -> list[set[str]]:
+    """Map each spine step title to normalized titles that refer to the same work.
+
+    Soft-matches rewritten plan wording so tools under a later title still attach
+    to the spine station that announced the work. Each normalized title is owned
+    by at most one spine step (highest similarity wins; earlier index on ties).
+    """
+    alias_sets: list[set[str]] = [
+        {normalize_plan_step_title(title)} for title in spine_titles
+    ]
+    if not spine_titles:
+        return alias_sets
+
+    candidates: list[str] = []
+    seen_candidates: set[str] = set()
+    for event in plan_events:
+        for step in event.plan_steps or []:
+            raw = str(step.get("step") or "").strip()
+            norm = normalize_plan_step_title(raw)
+            if not raw or norm in seen_candidates:
+                continue
+            seen_candidates.add(norm)
+            candidates.append(raw)
+
+    for candidate in candidates:
+        best_index: int | None = None
+        best_score = -1.0
+        for index, title in enumerate(spine_titles):
+            score = plan_step_title_similarity(title, candidate)
+            if score > best_score:
+                best_score = score
+                best_index = index
+        if best_index is None:
+            continue
+        if best_score < threshold and not titles_are_plan_aliases(
+            spine_titles[best_index], candidate, threshold=threshold
+        ):
+            continue
+
+        norm = normalize_plan_step_title(candidate)
+        for index, aliases in enumerate(alias_sets):
+            if index == best_index:
+                continue
+            if norm not in aliases:
+                continue
+            other_score = plan_step_title_similarity(spine_titles[index], candidate)
+            if other_score < best_score or (
+                other_score == best_score and index > best_index
+            ):
+                aliases.discard(norm)
+        alias_sets[best_index].add(norm)
+
+    return alias_sets
+
+
+def plan_step_status_in_event(event: Event, alias_norms: set[str]) -> str | None:
+    """Return the status of the first plan step whose title is in alias_norms."""
+    for candidate in event.plan_steps or []:
+        title = normalize_plan_step_title(candidate.get("step") or "")
+        if title in alias_norms:
+            return str(candidate.get("status") or "unknown")
+    return None
+
+
+def plan_event_has_other_active_step(event: Event, alias_norms: set[str]) -> bool:
+    """True when some in_progress step is outside this spine station's aliases."""
+    for candidate in event.plan_steps or []:
+        if (candidate.get("status") or "") != "in_progress":
+            continue
+        title = normalize_plan_step_title(candidate.get("step") or "")
+        if title not in alias_norms:
+            return True
+    return False
+
+
+def split_plan_periods(events: list[Event]) -> list[list[Event]]:
+    """Group snapshots of one plan while keeping later plans separate.
+
+    Codex can publish several plans in one long session. A snapshot continues
+    the current period when at least half of the smaller plan still aliases its
+    steps. A one-step plan in a later user turn starts a new period because a
+    generic title such as "Test" is not enough evidence that it is the same job.
+    """
+    turn_index_by_event: dict[int, int] = {}
+    for turn_index, (start, end, _) in enumerate(segment_turns(events)):
+        for position in range(start, end):
+            turn_index_by_event[id(events[position])] = turn_index
+
+    periods: list[list[Event]] = []
+    period_titles: list[str] = []
+    period_turn_index: int | None = None
+    for event in events:
+        if event.kind != "plan_update" or not event.plan_steps:
+            continue
+        titles = [
+            str(step.get("step") or "").strip()
+            for step in event.plan_steps
+            if str(step.get("step") or "").strip()
+        ]
+        turn_index = turn_index_by_event.get(id(event))
+        if not periods:
+            periods.append([event])
+            period_titles = titles
+            period_turn_index = turn_index
+            continue
+
+        matched = sum(
+            1
+            for title in titles
+            if any(titles_are_plan_aliases(title, prior) for prior in period_titles)
+        )
+        smaller_count = min(len(titles), len(period_titles))
+        required = max(1, (smaller_count + 1) // 2)
+        crossed_turn = turn_index != period_turn_index
+        starts_new_period = matched < required or (
+            crossed_turn and smaller_count == 1
+        )
+        if starts_new_period:
+            periods.append([event])
+            period_titles = titles
+        else:
+            periods[-1].append(event)
+            for title in titles:
+                if not any(titles_are_plan_aliases(title, prior) for prior in period_titles):
+                    period_titles.append(title)
+        period_turn_index = turn_index
+    return periods
 
 
 def _js_property(text: str, key: str) -> str | None:
@@ -472,7 +708,7 @@ def exit_code_from_output(out: Any, *, _depth: int = 0) -> int | None:
 
     text = out.strip()
     if not text:
-        return 0
+        return None
     if text in ("ok", "OK", "success", "Success", "completed"):
         return 0
 
@@ -1331,6 +1567,73 @@ def dedupe_subagents(nodes: list[GraphNode]) -> list[GraphNode]:
     return out
 
 
+def dedupe_graph_subagents(nodes: list[GraphNode]) -> list[GraphNode]:
+    """Merge spawn/activity copies that were built in different plan periods."""
+    subagents = sorted(
+        (node for node in nodes if node.kind == "subagent"),
+        key=lambda node: (node.ts_start or "", node.id),
+    )
+    canonical: list[GraphNode] = []
+    replacements: dict[str, str] = {}
+    by_name: dict[str, GraphNode] = {}
+    by_id: dict[str, GraphNode] = {}
+
+    for node in subagents:
+        name = _subagent_name(node)
+        child_id = node.child_session_id
+        previous = by_id.get(child_id) if child_id else None
+        if previous is None and name:
+            candidate = by_name.get(name)
+            if candidate is not None and not (
+                child_id
+                and candidate.child_session_id
+                and child_id != candidate.child_session_id
+            ):
+                previous = candidate
+        if previous is None:
+            canonical.append(node)
+            if name:
+                by_name[name] = node
+            if child_id:
+                by_id[child_id] = node
+            continue
+
+        replacements[node.id] = previous.id
+        if child_id and not previous.child_session_id:
+            previous.child_session_id = child_id
+            by_id[child_id] = previous
+        if node.status in ("failed", "aborted", "abandoned"):
+            previous.status = node.status
+        elif node.status in ("done", "ok"):
+            previous.status = "done"
+        previous.ts_end = node.ts_end or previous.ts_end
+        previous.title = _format_subagent_title(previous)
+
+    if not replacements:
+        return nodes
+
+    canonical_ids = {node.id for node in canonical}
+    owner_by_child: dict[str, str] = {}
+    for parent in nodes:
+        for child_id in parent.children:
+            if child_id in canonical_ids:
+                owner_by_child.setdefault(child_id, parent.id)
+
+    for parent in nodes:
+        rewritten: list[str] = []
+        for child_id in parent.children:
+            mapped = replacements.get(child_id, child_id)
+            owner = owner_by_child.get(mapped)
+            if owner is not None and owner != parent.id and child_id in replacements:
+                continue
+            if mapped not in rewritten:
+                rewritten.append(mapped)
+        parent.children = rewritten
+
+    duplicate_ids = set(replacements)
+    return [node for node in nodes if node.id not in duplicate_ids]
+
+
 def compress_window(
     events: list[Event],
     start: int,
@@ -1370,6 +1673,7 @@ def compress_window(
                         "call_id": e.call_id,
                         "family": e.tool_family,
                         "command": e.command or e.title,
+                        "files": e.files,
                         "input": e.input_text,
                         "output": e.output_text,
                         "status": e.status,
@@ -1515,11 +1819,31 @@ def compress_window(
     nodes = merge_adjacent_clusters(nodes)
     nodes = dedupe_subagents(nodes)
 
-    # Cap children per turn after merge/dedupe — keep overflow as children of a cluster
-    # so the inspector can still list every collapsed work group + tool count.
+    # Cap routine work per turn after merge/dedupe. Subagents and failures are
+    # true branches, so keep every one as a direct child; otherwise the metro
+    # view cannot draw them and a run with several agents appears to have one.
+    # Routine overflow remains reachable through a cluster in the inspector.
     if len(nodes) > 6:
-        head = nodes[:5]
-        rest = nodes[5:]
+        required_ids = {
+            node.id
+            for node in nodes
+            if node.kind == "subagent" or node.status == "failed"
+        }
+        routine_slots = max(0, 5 - len(required_ids))
+        selected_routine_ids: set[str] = set()
+        # Select routine nodes with a small ordered loop, then restore the full
+        # original order below.
+        for node in nodes:
+            if node.id in required_ids:
+                continue
+            if len(selected_routine_ids) >= routine_slots:
+                break
+            selected_routine_ids.add(node.id)
+        head_ids = required_ids | selected_routine_ids
+        head = [node for node in nodes if node.id in head_ids]
+        rest = [node for node in nodes if node.id not in head_ids]
+        if not rest:
+            return head, []
         files: list[str] = []
         sample_cmds: list[str] = []
         tool_io: list[dict[str, Any]] = []
@@ -1556,6 +1880,53 @@ def compress_window(
         )
         return head + [cluster], rest
     return nodes, []
+
+
+_PLAN_VERIFICATION_TOKENS = frozenset(
+    {
+        "build",
+        "check",
+        "compile",
+        "lint",
+        "test",
+        "validate",
+        "verification",
+        "verify",
+    }
+)
+
+
+def plan_step_is_verification(title: str | None) -> bool:
+    """True when a plan title clearly describes checks, tests, or builds."""
+    return bool(plan_step_tokens(title) & _PLAN_VERIFICATION_TOKENS)
+
+
+def trailing_verification_start(
+    events: list[Event], end: int, *, lower_bound: int = 0
+) -> int | None:
+    """Start of the consecutive verification-tool block ending before ``end``.
+
+    Plan snapshots sometimes jump from pending straight to completed. Recover
+    only the final check/build block; never absorb edits or exploration.
+    """
+    start: int | None = None
+    for position in range(end - 1, lower_bound - 1, -1):
+        event = events[position]
+        if event.kind == "tool_call":
+            if event.tool_family in ("wait", "write_stdin"):
+                continue
+            if (
+                event.tool_family == "command"
+                and classify_command(event.command or "") == "verify"
+            ):
+                start = position
+                continue
+            if start is not None:
+                break
+            return None
+        if event.kind in ("user_message", "task_start", "turn_abort") and start is not None:
+            break
+    return start
 
 
 def is_highlight_turn(node: GraphNode, by_id: dict[str, GraphNode]) -> bool:
@@ -1598,7 +1969,9 @@ def apply_highlights(
             continue
         if node.kind == "goal":
             kept_spine.append(sid)
-            keep_tree(sid)
+            # The goal points at every turn. Keeping its full tree here would
+            # put filtered Q&A turns back into the payload and its stats.
+            kept_ids.add(sid)
             continue
         if node.kind == "compact":
             kept_spine.append(sid)
@@ -1643,100 +2016,188 @@ def build_graph(
     nodes.append(goal)
     spine.append(goal.id)
 
+    # Empty plan_update payloads (0 steps) are ignored: they do not form a spine
+    # and must not open/close work windows mid-run.
     plan_events = [e for e in events if e.kind == "plan_update" and e.plan_steps]
     use_plan = bool(plan_events)
 
     if use_plan:
-        # latest plan snapshot with most steps
-        # Prefer the fullest plan, and the latest snapshot when lengths tie so
-        # completed/in-progress statuses do not get stuck at their initial values.
-        best = max(plan_events, key=lambda e: (len(e.plan_steps or []), e.seq))
-        plan_nodes: list[GraphNode] = []
-        for i, step in enumerate(best.plan_steps or []):
-            st = step.get("status") or "unknown"
-            status_map = {
-                "completed": "done",
-                "in_progress": "active",
-                "pending": "unknown",
-                "cancelled": "abandoned",
-            }
-            nid = f"plan_{i}"
+        status_map = {
+            "completed": "done",
+            "in_progress": "active",
+            "pending": "unknown",
+            "cancelled": "abandoned",
+            "canceled": "abandoned",
+        }
+        event_positions = {id(event): index for index, event in enumerate(events)}
+        periods = split_plan_periods(events)
+        period_starts = [event_positions[id(period[0])] for period in periods]
+        claimed_positions = {
+            event_positions[id(event)] for period in periods for event in period
+        }
+        spine_order: dict[str, float] = {}
+        next_plan_index = 0
+
+        for period_index, period_events in enumerate(periods):
+            period_start = period_starts[period_index]
+            period_end = (
+                period_starts[period_index + 1]
+                if period_index + 1 < len(period_starts)
+                else len(events)
+            )
+            # Prefer the fullest snapshot, and the latest one when lengths tie.
+            best = max(period_events, key=lambda e: (len(e.plan_steps or []), e.seq))
+            spine_titles = [
+                str(step.get("step") or f"step {i}")
+                for i, step in enumerate(best.plan_steps or [])
+            ]
+            alias_sets = build_plan_step_alias_sets(spine_titles, period_events)
+            plan_positions = [
+                (event_positions[id(event)], event) for event in period_events
+            ]
+
+            plan_nodes: list[GraphNode] = []
+            for step_index, step in enumerate(best.plan_steps or []):
+                title = spine_titles[step_index]
+                aliases = alias_sets[step_index]
+                state = step.get("status") or "unknown"
+                for event in period_events:
+                    matched = plan_step_status_in_event(event, aliases)
+                    if matched is not None:
+                        state = matched
+                if period_index + 1 < len(periods) and state == "in_progress":
+                    state = "cancelled"
+                node_id = f"plan_{next_plan_index}"
+                next_plan_index += 1
+                node = GraphNode(
+                    id=node_id,
+                    kind="plan_step",
+                    title=one_line(title, 80),
+                    status=status_map.get(state, "unknown"),
+                    ts_start=best.ts,
+                    ts_end=None,
+                    depth_hint=0,
+                )
+                nodes.append(node)
+                plan_nodes.append(node)
+                spine.append(node_id)
+                spine_order[node_id] = period_start + step_index / 100.0
+
+            inferred_final_start: int | None = None
+            if plan_nodes and plan_step_is_verification(spine_titles[-1]):
+                final_aliases = alias_sets[-1]
+                final_was_active = any(
+                    plan_step_status_in_event(event, final_aliases) == "in_progress"
+                    for _, event in plan_positions
+                )
+                completion_position = next(
+                    (
+                        position
+                        for position, event in plan_positions
+                        if plan_step_status_in_event(event, final_aliases)
+                        in ("completed", "cancelled", "canceled")
+                    ),
+                    None,
+                )
+                if not final_was_active and completion_position is not None:
+                    inferred_final_start = trailing_verification_start(
+                        events, completion_position, lower_bound=period_start
+                    )
+
+            for step_index, node in enumerate(plan_nodes):
+                aliases = alias_sets[step_index]
+                active_positions = [
+                    position
+                    for position, event in plan_positions
+                    if plan_step_status_in_event(event, aliases) == "in_progress"
+                ]
+                if active_positions:
+                    start = active_positions[0] + 1
+                elif step_index == len(plan_nodes) - 1 and inferred_final_start is not None:
+                    start = inferred_final_start
+                else:
+                    continue
+                end = period_end
+                for position, event in plan_positions:
+                    if position < start:
+                        continue
+                    state = plan_step_status_in_event(event, aliases)
+                    another_active = plan_event_has_other_active_step(event, aliases)
+                    if state in ("completed", "cancelled", "canceled") or (
+                        state != "in_progress" and another_active
+                    ):
+                        end = position
+                        break
+                if step_index < len(plan_nodes) - 1 and inferred_final_start is not None:
+                    end = min(end, inferred_final_start)
+
+                claimed_positions.update(range(start, end))
+                step_turn_id = enclosing_turn_id(events, start, end)
+                node.turn_id = step_turn_id
+                children, nested = compress_window(
+                    events, start, end, node.id, node.id, turn_id=step_turn_id
+                )
+                node.children = [child.id for child in children]
+                node.tool_calls = sum(
+                    1 for event in events[start:end] if event.kind == "tool_call"
+                )
+                node.files = list(
+                    dict.fromkeys(path for child in children + nested for path in child.files)
+                )[:12]
+                if start < len(events):
+                    node.ts_start = events[start].ts or node.ts_start
+                if end > start:
+                    node.ts_end = events[end - 1].ts
+                nodes.extend(children)
+                nodes.extend(nested)
+
+        # Keep work before a plan starts or after it ends. This is common when
+        # a user resumes a task without publishing another plan snapshot.
+        extra_turn_index = 0
+        for turn_start, turn_end, user_event in segment_turns(events):
+            unclaimed = [
+                events[position]
+                for position in range(turn_start, turn_end)
+                if position not in claimed_positions
+            ]
+            has_work = any(
+                event.kind in ("tool_call", "subagent_start", "subagent_progress")
+                for event in unclaimed
+            )
+            if not has_work:
+                continue
+            extra_turn_index += 1
+            node_id = f"turn_extra_{extra_turn_index}"
+            body = (user_event.text or "").strip() if user_event else ""
+            title = body or (user_event.title if user_event else "Work outside plan")
+            turn_id = enclosing_turn_id(events, turn_start, turn_end)
+            children, nested = compress_window(
+                unclaimed, 0, len(unclaimed), node_id, node_id, turn_id=turn_id
+            )
             node = GraphNode(
-                id=nid,
-                kind="plan_step",
-                title=one_line(step.get("step") or f"step {i}", 80),
-                status=status_map.get(st, "unknown"),
-                ts_start=best.ts,
-                ts_end=None,
+                id=node_id,
+                kind="turn",
+                title=title,
+                status="done",
+                ts_start=(user_event.ts if user_event else unclaimed[0].ts),
+                ts_end=unclaimed[-1].ts,
+                tool_calls=sum(1 for event in unclaimed if event.kind == "tool_call"),
+                files=list(
+                    dict.fromkeys(path for child in children + nested for path in child.files)
+                )[:12],
+                children=[child.id for child in children],
                 depth_hint=0,
+                turn_id=turn_id,
             )
             nodes.append(node)
-            plan_nodes.append(node)
-            spine.append(nid)
-            goal.children.append(nid)
-
-        # Map work onto the step that was in progress between plan snapshots.
-        # This is intentionally sequence-based because rollout timestamps can be
-        # replayed or batched during compaction.
-        event_positions = {id(event): index for index, event in enumerate(events)}
-        plan_positions = [(event_positions[id(event)], event) for event in plan_events]
-
-        def matching_status(event: Event, title: str) -> str | None:
-            wanted = " ".join(title.split()).casefold()
-            for candidate in event.plan_steps or []:
-                candidate_title = " ".join((candidate.get("step") or "").split()).casefold()
-                if candidate_title == wanted:
-                    return candidate.get("status") or "unknown"
-            return None
-
-        for step_index, (node, step) in enumerate(zip(plan_nodes, best.plan_steps or [])):
-            title = step.get("step") or node.title
-            active_positions = [
-                position
-                for position, event in plan_positions
-                if matching_status(event, title) == "in_progress"
-            ]
-            if active_positions:
-                start = active_positions[0] + 1
-            elif step_index == len(plan_nodes) - 1 and plan_positions:
-                # Final verification often continues after the plan is marked
-                # complete. Keep that trailing work on the final plan step.
-                start = plan_positions[-1][0] + 1
-            else:
-                continue
-            end = len(events)
-            for position, event in plan_positions:
-                if position < start:
-                    continue
-                status = matching_status(event, title)
-                another_active = any(
-                    (candidate.get("status") == "in_progress")
-                    and " ".join((candidate.get("step") or "").split()).casefold()
-                    != " ".join(title.split()).casefold()
-                    for candidate in event.plan_steps or []
-                )
-                if status in ("completed", "cancelled", "canceled") or (
-                    status != "in_progress" and another_active
-                ):
-                    end = position
-                    break
-
-            step_turn_id = enclosing_turn_id(events, start, end)
-            node.turn_id = step_turn_id
-            children, nested = compress_window(
-                events, start, end, node.id, node.id, turn_id=step_turn_id
-            )
-            node.children = [child.id for child in children]
-            node.tool_calls = sum(1 for event in events[start:end] if event.kind == "tool_call")
-            node.files = list(
-                dict.fromkeys(path for child in children + nested for path in child.files)
-            )[:12]
-            if start < len(events):
-                node.ts_start = events[start].ts or node.ts_start
-            if end > start:
-                node.ts_end = events[end - 1].ts
             nodes.extend(children)
             nodes.extend(nested)
+            spine.append(node_id)
+            spine_order[node_id] = float(turn_start)
+
+        ordered_spine = sorted(spine[1:], key=lambda node_id: spine_order[node_id])
+        spine = [goal.id] + ordered_spine
+        goal.children = ordered_spine
     else:
         turns = segment_turns(events)
         turn_i = 0
@@ -1854,6 +2315,7 @@ def build_graph(
             spine.append(tid)
             goal.children.append(tid)
 
+    nodes = dedupe_graph_subagents(nodes)
     omitted_turns = 0
     full_turn_count = sum(1 for n in nodes if n.kind == "turn")
     if highlights and not use_plan:
@@ -1940,8 +2402,17 @@ def build_disk_index(nodes: list[GraphNode]) -> dict[str, Any]:
         for entry in patch_entries:
             raw_input = entry.get("input") or ""
             ops = parse_apply_patch(raw_input) if raw_input else []
-            if not ops and node.files:
-                ops = [{"op": "update", "path": p, "body": ""} for p in node.files]
+            # tool_io keeps a capped patch preview, while node.files comes from
+            # the full tool input. Add paths whose headers fell past that cap so
+            # the Disk view does not lose later files from a large patch.
+            parsed_paths = {op.get("path") for op in ops if op.get("path")}
+            entry_files = entry.get("files")
+            fallback_files = entry_files if isinstance(entry_files, list) else node.files
+            ops.extend(
+                {"op": "update", "path": path, "body": ""}
+                for path in fallback_files
+                if path and path not in parsed_paths
+            )
             for op_index, op in enumerate(ops):
                 body = op.get("body") or ""
                 if len(body) > MAX_DISK_BODY:
@@ -2585,6 +3056,51 @@ def find_default_rollout() -> Path | None:
     return files[0] if files else None
 
 
+def rollout_in_progress(path: Path, *, block_size: int = 64 * 1024) -> bool:
+    """Read backward until the newest task boundary is found.
+
+    Session listing reads only the file head for its title. Task state lives at
+    the other end and an active turn can be much larger than that title window,
+    so keep walking backward rather than guessing from mtime.
+    """
+    try:
+        with path.open("rb") as fh:
+            position = fh.seek(0, os.SEEK_END)
+            leading_fragment = b""
+            while position > 0:
+                start = max(0, position - block_size)
+                fh.seek(start)
+                chunk = fh.read(position - start) + leading_fragment
+                lines = chunk.split(b"\n")
+                if start > 0:
+                    leading_fragment = lines[0]
+                    lines = lines[1:]
+                else:
+                    leading_fragment = b""
+
+                for raw_line in reversed(lines):
+                    if not raw_line.strip():
+                        continue
+                    try:
+                        record = json.loads(raw_line)
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        continue
+                    if not isinstance(record, dict) or record.get("type") != "event_msg":
+                        continue
+                    payload = record.get("payload") or {}
+                    if not isinstance(payload, dict):
+                        continue
+                    event_type = payload.get("type")
+                    if event_type == "task_started":
+                        return True
+                    if event_type in ("task_complete", "turn_aborted"):
+                        return False
+                position = start
+    except OSError:
+        return False
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Render or export a Codex rollout run graph")
     ap.add_argument(
@@ -2719,6 +3235,7 @@ def main(argv: list[str] | None = None) -> int:
                         "title": title or p.name,
                         "cwd": cwd,
                         "is_subagent": is_subagent,
+                        "in_progress": rollout_in_progress(p),
                         "size_kb": st.st_size // 1024,
                         "mtime": st.st_mtime,
                     }

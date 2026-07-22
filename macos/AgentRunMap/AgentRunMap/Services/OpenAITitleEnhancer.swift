@@ -6,6 +6,7 @@ enum TitleEnhancerError: LocalizedError {
     case emptyGraph
     case processFailed(Int32, String)
     case processTimedOut
+    case outputTooLarge(String, Int)
     case decodeFailed(String)
     case noTitlesReturned
 
@@ -22,6 +23,8 @@ enum TitleEnhancerError: LocalizedError {
             return "codex exec failed (exit \(code)): \(err)"
         case .processTimedOut:
             return "AI title generation timed out after 75 seconds."
+        case .outputTooLarge(let source, let limit):
+            return "AI title generation \(source) exceeded the \(limit / 1_024) KB safety limit."
         case .decodeFailed(let detail):
             return "Could not parse Codex response: \(detail)"
         case .noTitlesReturned:
@@ -47,6 +50,9 @@ struct TitleEnhancementResult: Codable, Sendable {
 /// Uses a no-tools, low-reasoning `codex exec` request with schema-constrained output.
 actor OpenAITitleEnhancer {
     static let defaultModel = "gpt-5.4-mini"
+    private static let stdoutLimit = 2 * 1_024 * 1_024
+    private static let stderrLimit = 512 * 1_024
+    private static let resultFileLimit = 1 * 1_024 * 1_024
     private let model: String
     private let fileManager = FileManager.default
     private var activeProcess: Process?
@@ -185,7 +191,10 @@ actor OpenAITitleEnhancer {
         }
 
         let raw: Data
-        if let data = try? Data(contentsOf: outURL), !data.isEmpty {
+        if let data = try Self.readBoundedFile(
+            at: outURL,
+            limit: Self.resultFileLimit
+        ), !data.isEmpty {
             raw = data
         } else if let data = stdout.data(using: .utf8), !data.isEmpty {
             // Sometimes the model message is only on stdout
@@ -261,10 +270,16 @@ actor OpenAITitleEnhancer {
         // Drain both streams while Codex runs. Waiting first can deadlock when a
         // verbose subprocess fills either OS pipe buffer.
         let stdoutTask = Task.detached(priority: .userInitiated) {
-            outPipe.fileHandleForReading.readDataToEndOfFile()
+            Self.readBounded(
+                outPipe.fileHandleForReading,
+                limit: Self.stdoutLimit
+            )
         }
         let stderrTask = Task.detached(priority: .userInitiated) {
-            errPipe.fileHandleForReading.readDataToEndOfFile()
+            Self.readBounded(
+                errPipe.fileHandleForReading,
+                limit: Self.stderrLimit
+            )
         }
         let statusTask = Task.detached(priority: .userInitiated) {
             process.waitUntilExit()
@@ -289,13 +304,47 @@ actor OpenAITitleEnhancer {
         }
 
         let status = await statusTask.value
-        let outData = await stdoutTask.value
-        let errData = await stderrTask.value
+        let outCapture = await stdoutTask.value
+        let errCapture = await stderrTask.value
+        if outCapture.overflowed {
+            throw TitleEnhancerError.outputTooLarge("stdout", Self.stdoutLimit)
+        }
+        if errCapture.overflowed {
+            throw TitleEnhancerError.outputTooLarge("stderr", Self.stderrLimit)
+        }
         return (
-            String(data: outData, encoding: .utf8) ?? "",
-            String(data: errData, encoding: .utf8) ?? "",
+            String(data: outCapture.data, encoding: .utf8) ?? "",
+            String(data: errCapture.data, encoding: .utf8) ?? "",
             status
         )
+    }
+
+    private nonisolated static func readBounded(
+        _ handle: FileHandle,
+        limit: Int
+    ) -> (data: Data, overflowed: Bool) {
+        var result = Data()
+        var overflowed = false
+        while let chunk = try? handle.read(upToCount: 64 * 1_024), !chunk.isEmpty {
+            let remaining = max(0, limit - result.count)
+            if chunk.count > remaining { overflowed = true }
+            if remaining > 0 { result.append(chunk.prefix(remaining)) }
+        }
+        return (result, overflowed)
+    }
+
+    private nonisolated static func readBoundedFile(
+        at url: URL,
+        limit: Int
+    ) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else {
+            throw TitleEnhancerError.outputTooLarge("result file", limit)
+        }
+        return data
     }
 
     // MARK: - Compact input
@@ -351,10 +400,82 @@ actor OpenAITitleEnhancer {
                 id: n.id,
                 kind: n.kind,
                 status: n.status,
-                label: sanitizeLabel(n.title, limit: 120),
+                label: modelSafeLabel(for: n),
                 toolCalls: n.toolCalls,
                 files: Array(n.files.prefix(4).compactMap(sanitizeFileBasename))
             )
+        }
+    }
+
+    /// Command nodes often use the command itself as their graph title. Keep all
+    /// such text local, including commands that reached another node kind due to
+    /// parser drift. Non-command labels still give the model useful context.
+    private static func modelSafeLabel(for node: GraphNode) -> String {
+        switch node.kind {
+        case "command":
+            return node.status == "failed" ? "Command failed" : "Run command"
+        case "verify":
+            return node.status == "failed" ? "Verification failed" : "Verify changes"
+        default:
+            guard !containsCommandOrSecret(node.title) else {
+                return safeKindLabel(kind: node.kind, status: node.status)
+            }
+            return sanitizeLabel(node.title, limit: 120)
+        }
+    }
+
+    private static func safeKindLabel(kind: String, status: String) -> String {
+        let failed = status == "failed"
+        switch kind {
+        case "goal": return "Session goal"
+        case "turn", "plan_step": return "User request"
+        case "explore": return failed ? "Exploration failed" : "Explore code"
+        case "edit": return failed ? "Edit failed" : "Edit files"
+        case "subagent": return failed ? "Subagent failed" : "Delegate work"
+        case "cluster": return failed ? "Grouped work failed" : "Grouped work"
+        default: return failed ? "Work failed" : "Agent work"
+        }
+    }
+
+    private static func containsCommandOrSecret(_ raw: String) -> Bool {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = value.lowercased()
+        let commandPrefixes = [
+            "$ ", "sudo ", "env ", "export ", "cd ", "curl ", "wget ",
+            "ssh ", "scp ", "rsync ", "git ", "python ", "python3 ",
+            "node ", "npm ", "pnpm ", "yarn ", "bun ", "swift ",
+            "xcodebuild ", "make ", "cmake ", "cargo ", "docker ",
+            "kubectl ", "pytest ", "uv ", "tox ", "go ", "java ",
+            "gradle ", "brew ", "defaults ", "open ", "bash ", "zsh ",
+            "sh ", "rg ", "grep ", "sed ", "cat ", "echo ", "./",
+            "/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/",
+        ]
+        if commandPrefixes.contains(where: lower.hasPrefix) { return true }
+        if value.range(
+            of: #"^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+\S+"#,
+            options: .regularExpression
+        ) != nil {
+            return true
+        }
+
+        let shellSyntax = [
+            " && ", " || ", " | ", "$(", "`", " > ", " >> ", " 2>",
+            " 2>&1", " --token",
+            " --password", " --api-key", " -h 'authorization:",
+            " -h \"authorization:",
+        ]
+        if shellSyntax.contains(where: lower.contains) { return true }
+
+        let sensitivePatterns = [
+            #"(?i)\b(?:sk|pk|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}\b"#,
+            #"(?i)\b(?:bearer|authorization|api[_ -]?key|access[_ -]?token|secret|password)\s*[:=]\s*\S+"#,
+            #"(?i)\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^@\s/]+@"#,
+            #"(?i)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"#,
+            #"\bAKIA[0-9A-Z]{16}\b"#,
+            #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"#,
+        ]
+        return sensitivePatterns.contains { pattern in
+            value.range(of: pattern, options: .regularExpression) != nil
         }
     }
 

@@ -13,6 +13,7 @@ struct SessionSummary: Codable, Identifiable, Hashable, Sendable {
     let title: String
     let cwd: String?
     let isSubagent: Bool
+    let inProgress: Bool
     let sizeKb: Int
     let mtime: Double
 
@@ -22,6 +23,7 @@ struct SessionSummary: Codable, Identifiable, Hashable, Sendable {
         case title
         case cwd
         case isSubagent = "is_subagent"
+        case inProgress = "in_progress"
         case sizeKb = "size_kb"
         case mtime
     }
@@ -33,6 +35,7 @@ struct SessionSummary: Codable, Identifiable, Hashable, Sendable {
         title = try container.decode(String.self, forKey: .title)
         cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
         isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
+        inProgress = try container.decodeIfPresent(Bool.self, forKey: .inProgress) ?? false
         sizeKb = try container.decode(Int.self, forKey: .sizeKb)
         mtime = try container.decode(Double.self, forKey: .mtime)
     }
@@ -438,7 +441,7 @@ struct ToolIOEntry: Codable, Hashable, Identifiable, Sendable {
     var id: String {
         if let callId, !callId.isEmpty { return callId }
         if let seq { return "seq-\(seq)" }
-        return command ?? UUID().uuidString
+        return "fallback-\(Self.stableIdentityHash(of: self))"
     }
 
     let seq: Int?
@@ -454,6 +457,30 @@ struct ToolIOEntry: Codable, Hashable, Identifiable, Sendable {
         case seq, family, command, input, output, status
         case callId = "call_id"
         case exitCode = "exit_code"
+    }
+
+    /// Older graph payloads may omit both sequence and call id. SwiftUI still
+    /// needs an id that stays the same across redraws, so hash the bounded
+    /// decoded fields instead of creating a new UUID on every access.
+    private static func stableIdentityHash(of entry: ToolIOEntry) -> String {
+        let fields = [
+            entry.family,
+            entry.command,
+            entry.input,
+            entry.output,
+            entry.status,
+            entry.exitCode.map(String.init),
+        ]
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for field in fields {
+            for byte in (field ?? "").utf8 {
+                hash ^= UInt64(byte)
+                hash &*= 1_099_511_628_211
+            }
+            hash ^= 0x1f
+            hash &*= 1_099_511_628_211
+        }
+        return String(hash, radix: 16)
     }
 }
 

@@ -64,11 +64,18 @@ final class AppModel: ObservableObject {
     private var graphLoadRequestID: UUID?
     private var titleEnhancementRequestID: UUID?
     private var liveTailTask: Task<Void, Never>?
+    private var sessionListMonitorTask: Task<Void, Never>?
     private var monitoredRolloutPath: String?
     private var sessionListLimit = AppModel.initialSessionListLimit
+    private var hasLoadedFullSessionIndex = false
 
     private static let initialSessionListLimit = 30
     private static let sessionListPageSize = 50
+
+    /// True while any session-index request owns the shared list state.
+    var isSessionListBusy: Bool {
+        isLoadingList || isLoadingMoreSessions
+    }
 
     private struct RolloutFingerprint: Equatable {
         let size: UInt64
@@ -129,6 +136,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshSessions() async {
+        guard !isSessionListBusy else { return }
         isLoadingList = true
         listError = nil
         loadMoreSessionsError = nil
@@ -143,6 +151,68 @@ final class AppModel: ObservableObject {
             } else {
                 loadMoreSessionsError = "Refresh failed: \(error.localizedDescription)"
             }
+        }
+    }
+
+    /// Keep recent task rows and their live state current while either app view
+    /// is open. Both views call this; the guard keeps one shared poller.
+    func startSessionListMonitoring() {
+        guard sessionListMonitorTask == nil else { return }
+        sessionListMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
+                } catch {
+                    return
+                }
+                guard let self else { return }
+                await self.refreshRecentSessionActivity()
+            }
+        }
+    }
+
+    /// The graph payload is the freshest source for the open task. List state
+    /// covers every other task without requiring it to be opened first.
+    func isSessionLive(_ session: SessionSummary) -> Bool {
+        session.inProgress || (openRolloutPath == session.path && isLiveSession)
+    }
+
+    private func refreshRecentSessionActivity() async {
+        guard !isSessionListBusy else { return }
+        let recent: [SessionSummary]
+        do {
+            recent = try await runner.listSessions(limit: Self.initialSessionListLimit + 1)
+        } catch {
+            // A background poll must not replace a good list with an error.
+            return
+        }
+
+        let displayedRecentCount = min(Self.initialSessionListLimit, sessions.count)
+        let displayedRecentPaths = Set(sessions.prefix(displayedRecentCount).map(\.path))
+        let fetchedRecent = Array(recent.prefix(Self.initialSessionListLimit))
+        let fetchedRecentPaths = Set(fetchedRecent.map(\.path))
+
+        if sessions.isEmpty || displayedRecentPaths != fetchedRecentPaths {
+            if hasLoadedFullSessionIndex {
+                var byPath = Dictionary(uniqueKeysWithValues: sessions.map { ($0.path, $0) })
+                for session in fetchedRecent {
+                    byPath[session.path] = session
+                }
+                sessions = byPath.values.sorted { $0.mtime > $1.mtime }
+                sessionListLabels = SessionListLabeler.labels(for: sessions)
+            } else {
+                sessions = Array(recent.prefix(sessionListLimit))
+                canLoadMoreSessions = recent.count > sessionListLimit
+                sessionListLabels = SessionListLabeler.labels(for: sessions)
+            }
+        } else {
+            // Preserve row order while a live task appends several times a second.
+            let updates = Dictionary(uniqueKeysWithValues: fetchedRecent.map { ($0.path, $0) })
+            sessions = sessions.map { updates[$0.path] ?? $0 }
+        }
+
+        if let selectedPath = selectedSession?.path {
+            selectedSession = sessions.first(where: { $0.path == selectedPath })
         }
     }
 
@@ -174,6 +244,7 @@ final class AppModel: ObservableObject {
             sessions = fetched
             canLoadMoreSessions = false
             sessionListLimit = max(Self.initialSessionListLimit, fetched.count)
+            hasLoadedFullSessionIndex = true
             sessionListLabels = SessionListLabeler.labels(for: sessions)
         } catch {
             loadMoreSessionsError = error.localizedDescription
@@ -185,6 +256,7 @@ final class AppModel: ObservableObject {
         let fetched = try await runner.listSessions(limit: limit + 1)
         sessions = Array(fetched.prefix(limit))
         canLoadMoreSessions = fetched.count > limit
+        hasLoadedFullSessionIndex = false
         sessionListLabels = SessionListLabeler.labels(for: sessions)
     }
 
@@ -194,11 +266,33 @@ final class AppModel: ObservableObject {
     }
 
     func openSession(_ session: SessionSummary) async {
+        let isCrossSession = openRolloutPath != session.path
+        if isCrossSession {
+            clearGraphForSessionChange()
+        }
         sessionNavStack = []
         childOpenError = nil
         selectedSession = session
         openRolloutPath = session.path
         await loadGraph(path: session.path)
+    }
+
+    /// Remove controls and live state tied to the prior session before the new
+    /// path is selected. Same-session reloads keep their last good graph.
+    private func clearGraphForSessionChange() {
+        liveTailTask?.cancel()
+        liveTailTask = nil
+        monitoredRolloutPath = nil
+        graph = nil
+        graphError = nil
+        isLiveSession = false
+        isLiveRefreshing = false
+        lastLiveRefreshAt = nil
+        liveTailError = nil
+        selectedDiskTouchId = nil
+        aiTitles = [:]
+        aiTitlesModel = nil
+        hasAITitles = false
     }
 
     @discardableResult

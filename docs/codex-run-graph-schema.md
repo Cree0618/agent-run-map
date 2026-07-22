@@ -375,7 +375,7 @@ interface RunGraph {
 
 - **`spine_node_ids`**: vertical or horizontal primary path the user scans first.
 - **Default spine composition:**
-  1. If any `plan_update` events exist → spine = `goal` + `plan_step`s (+ `subagent`s attached) + final `outcome` if any.
+  1. If any `plan_update` events exist → spine = `goal` + every distinct plan period in sequence, with uncovered tool turns kept between periods.
   2. Else → spine = `goal` + `turn` nodes in order (+ nested children via `child_of`).
 - **Children** of a turn/plan_step: `explore` / `edit` / `verify` / `command` / `subagent`.
 - **Subagent nodes** on the spine (or as children) use edge type `spawned`; opening them loads another `RunGraph` for `child_session_id`.
@@ -404,12 +404,21 @@ Each turn creates a candidate **turn** node (may later be replaced/dominated by 
 
 ### Step C — Plan spine (if present)
 
-Collect all `plan_update` events.  
-Build the spine from the **latest snapshot** that contains the fullest step list; track status transitions over time for badges.
+Collect all `plan_update` events and split unrelated snapshots into plan periods.
+Within each period, build from the latest snapshot that contains the fullest
+step list and track status transitions over time for badges.
 
 - Create `plan_step` nodes (one per step text).  
 - Map events between plan updates onto steps when a step is `in_progress` (time overlap heuristic).  
-- If plan exists, turns become secondary (detail under steps or hidden in “turns” filter).
+- Soft-match rewritten plan titles (token Jaccard / shared distinctive tokens) so a later
+  `update_plan` with different wording continues the same spine station’s work window.
+- Empty `plan_update` payloads (zero steps) are ignored for spine selection and window boundaries.
+- A later unrelated plan cannot replace earlier plan stations, tools, or subagents.
+- Tool work outside an active plan window remains visible as a turn station.
+- If a final verification step jumps from pending straight to completed, a
+  trailing consecutive block of test/build commands before that snapshot is
+  attached to the final step. Edits, exploration, and later work are excluded.
+- When plans exist, only uncovered turns remain on the main spine.
 
 ### Step D — Compress tools inside each turn (or plan step)
 
@@ -433,7 +442,8 @@ EXPLORE_RE = \b(ls|sed|rg|grep|find|cat|head|tail|wc|file|stat|tree|bat)\b|sed -
 
 **Caps:**
 
-- Max **6** child nodes per turn before merging into a generic `cluster`.  
+- Max **6** direct child nodes for routine work before merging overflow into a
+  generic `cluster`; subagent and failed branches always remain direct children.
 - Max **40** nodes total: if over, merge oldest pure `explore` nodes first.
 
 ### Step E — Outcomes

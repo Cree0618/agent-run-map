@@ -14,6 +14,7 @@ struct MenuBarPopoverView: View {
             footer
         }
         .task {
+            appModel.startSessionListMonitoring()
             if appModel.sessions.isEmpty {
                 await appModel.refreshSessions()
             }
@@ -56,7 +57,7 @@ struct MenuBarPopoverView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .disabled(appModel.isLoadingList)
+            .disabled(appModel.isSessionListBusy)
             .help("Refresh session list")
         }
         .padding(.horizontal, 14)
@@ -102,7 +103,7 @@ struct MenuBarPopoverView: View {
                     SessionRowView(
                         session: session,
                         displayTitle: appModel.listLabel(for: session),
-                        isLive: appModel.isLiveSession && appModel.openRolloutPath == session.path
+                        isLive: appModel.isSessionLive(session)
                     )
                 }
                 .buttonStyle(.plain)
@@ -156,7 +157,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(appModel.isLoadingMoreSessions)
+                .disabled(appModel.isSessionListBusy)
                 .help("Load 50 older sessions")
             }
             if let error = appModel.loadMoreSessionsError {

@@ -49,8 +49,7 @@ struct RunMapView: View {
                                 SessionRowView(
                                     session: session,
                                     displayTitle: appModel.listLabel(for: session),
-                                    isLive: appModel.isLiveSession
-                                        && appModel.openRolloutPath == session.path
+                                    isLive: appModel.isSessionLive(session)
                                 )
                                 .tag(session.path)
                                 .contextMenu {
@@ -107,7 +106,7 @@ struct RunMapView: View {
                         .font(.caption.weight(.medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
-                        .disabled(appModel.isLoadingMoreSessions)
+                        .disabled(appModel.isSessionListBusy)
                     }
                     if let error = appModel.loadMoreSessionsError {
                         Text(error)
@@ -128,6 +127,7 @@ struct RunMapView: View {
                 }
             }
             .task {
+                appModel.startSessionListMonitoring()
                 if appModel.sessions.isEmpty {
                     await appModel.refreshSessions()
                 }
@@ -175,6 +175,12 @@ struct RunMapView: View {
                     .foregroundStyle(.secondary)
                 TextField("Search conversations", text: $sessionSearch)
                     .textFieldStyle(.plain)
+                    .onChange(of: sessionSearch) { _, query in
+                        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                            return
+                        }
+                        Task { await appModel.loadAllSessionsForFiltering() }
+                    }
                 if !sessionSearch.isEmpty {
                     Button {
                         sessionSearch = ""
@@ -197,6 +203,10 @@ struct RunMapView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .onChange(of: sessionScope) { _, scope in
+                guard scope != .main else { return }
+                Task { await appModel.loadAllSessionsForFiltering() }
+            }
 
             HStack(spacing: 8) {
                 Picker("Project", selection: $selectedProject) {
@@ -210,6 +220,18 @@ struct RunMapView: View {
                 .onChange(of: selectedProject) { _, project in
                     guard !project.isEmpty else { return }
                     Task { await appModel.loadAllSessionsForFiltering() }
+                }
+
+                if appModel.canLoadMoreSessions {
+                    Button {
+                        Task { await appModel.loadAllSessionsForFiltering() }
+                    } label: {
+                        Label("Load all projects", systemImage: "folder.badge.plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(appModel.isSessionListBusy)
+                    .help("Load the full session index so older projects appear")
                 }
 
                 Spacer(minLength: 0)
@@ -236,6 +258,7 @@ struct RunMapView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .background(.bar)
+        .disabled(appModel.isSessionListBusy)
     }
 
     private var availableProjects: [String] {
@@ -562,7 +585,7 @@ struct RunMapView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .disabled(appModel.isEnhancingTitles || appModel.graph == nil)
-                .help("Sends bounded station titles, file names, commands, and summaries to Codex; full logs and tool I/O are excluded")
+                .help("Sends sanitized station labels, kind/status, tool counts, and file basenames to Codex; commands, summaries, session IDs, full paths, and tool I/O stay local")
 
                 if appModel.hasAITitles {
                     Button("Clear AI") {
