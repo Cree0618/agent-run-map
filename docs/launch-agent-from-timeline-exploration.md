@@ -8,7 +8,7 @@
 
 - [`docs/feature-roadmap-exploration.md`](./feature-roadmap-exploration.md) — product shortlist (depth, judgment, memory, presence)
 - [`docs/codex-run-graph-schema.md`](./codex-run-graph-schema.md) — graph contract, event model, non-goals
-- [`macos/AgentRunMap/README.md`](../macos/AgentRunMap/README.md) — app behavior, AI titles via Codex CLI
+- [`macos/AgentRunMap/README.md`](../macos/AgentRunMap/README.md) — app behavior, Better titles via Codex CLI
 
 ---
 
@@ -45,7 +45,7 @@ Clicking a station already:
 | Drill into tool groups / children | Yes |
 | Open child **subagent** rollout from purple branch | Yes |
 | **Copy .md** handoff of the whole map (⌘⇧C) | Yes — good bridge into *any* agent |
-| Run Codex for AI titles | Yes (`codex exec`) |
+| Run Codex for Better titles | Yes (`codex exec`) |
 | Resume / fork Codex at that station | **Yes** (inspector + context menus + header) |
 | Launch Terminal with `codex resume …` | **Yes** (Apple Terminal) |
 | Fork from here (mid-run) | **Yes** (app-server + soft fallback) |
@@ -200,7 +200,7 @@ This turns the map from “look” into “act” without touching app-server.
 
 **Implementation sketch (macOS):**
 
-- Resolve `codex` path the same way AI titles do (`CODEX_CLI` / defaults / PATH).
+- Resolve `codex` path the same way the Better titles action does (`CODEX_CLI` / defaults / PATH).
 - Open Terminal via AppleScript / `NSWorkspace` with a command string, or write a short `.command` script.
 - Always `cd` to graph `session.cwd` when present.
 - Prefer **fork** when the user is exploring an alternate path; **resume** when continuing the same thread.
@@ -287,7 +287,7 @@ It does not replace tool I/O; it **uses** it. Inspect the bad verify, then launc
 - **Sandbox off** already lets the app shell out; launching interactive Codex is a bigger UX/security surface (Terminal control, approvals).
 - **App-server churn** — bind to generated schema, pin Codex version, degrade to CLI resume/fork.
 - **Don’t claim disk time-travel** unless files are also restored.
-- **Secrets in handoffs** — rollouts and Markdown may contain paths, commands, and output; same privacy bar as existing Copy .md / AI titles.
+- **Secrets in handoffs** — rollouts and Markdown may contain paths, commands, and output; same privacy bar as existing Copy .md / Better titles.
 - **Subagent vs parent** — “resume” on a purple subagent station should target `child_session_id`, not always the parent.
 
 ### Non-goals (for a first cut)
@@ -343,7 +343,7 @@ codex app-server generate-json-schema --out ./schema
 codex mcp-server   # different surface (MCP tools), not required for map launch
 ```
 
-AI titles in the app already use a constrained `codex exec` path; resume/fork would be a **different**, interactive-oriented integration.
+Better titles in the app already use a constrained `codex exec` path; resume/fork would be a **different**, interactive-oriented integration.
 
 ---
 

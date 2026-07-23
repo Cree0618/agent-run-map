@@ -31,7 +31,7 @@ Treat rollouts and generated exports as sensitive unless you have reviewed and
 redacted them.
 
 The normal parser and app views run locally. For each session, the optional
-**AI titles** action asks before sending sanitized station labels, station
+**Better titles** action asks before sending sanitized station labels, station
 kind/status, tool counts, and file basenames to the service configured by Codex
 CLI. Commands, summaries, session IDs, full paths, and tool I/O stay local. The
 subprocess ignores user config, has local/web tools disabled, runs from an
@@ -47,7 +47,7 @@ distributing a binary.
 - macOS 14 or newer
 - Xcode 16 or newer
 - Python 3.10 or newer on `PATH`
-- Optional: a current, authenticated Codex CLI for AI titles and agent actions (resume/fork).
+- Optional: a current, authenticated Codex CLI for the Better titles action and agent actions (resume/fork).
   Any install works: official `install.sh` (`~/.local/bin`), `npm i -g @openai/codex`, or Homebrew cask — not Homebrew-only.
 
 The Python CLI has no third-party runtime dependencies.

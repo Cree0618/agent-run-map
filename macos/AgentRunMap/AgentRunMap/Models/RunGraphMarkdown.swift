@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Intended for pasting into another AI agent: session metadata, Mermaid
 /// topology, spine narrative, child work, failures (with capped tool I/O),
-/// and files. Uses display titles when provided (including AI titles).
+/// and files. Uses display titles when provided (including better titles).
 enum RunGraphMarkdown {
     /// Soft caps so the clipboard stays useful without dumping full rollouts.
     private static let maxSpineTurns = 32

@@ -516,7 +516,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - Display titles
 
-    /// Prefer AI title when present; otherwise heuristic shortener.
+    /// Prefer a better title when present; otherwise use the heuristic shortener.
     func displayTitle(for node: GraphNode) -> String {
         if let ai = aiTitles[node.id], !ai.isEmpty {
             return ai
@@ -911,7 +911,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: - AI title enhancement
+    // MARK: - Better title enhancement
 
     func enhanceTitlesWithAI() async {
         guard let graph else {

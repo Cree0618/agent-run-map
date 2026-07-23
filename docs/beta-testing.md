@@ -36,7 +36,7 @@ Use a non-sensitive Codex session where possible.
 9. If Codex CLI is installed, test Resume or Fork on a disposable session.
 10. Quit and reopen the app, then confirm the menu-bar workflow still works.
 
-AI titles are optional. Each newly opened session requires confirmation and
+Better titles are optional. Each newly opened session requires confirmation and
 explains which sanitized metadata is sent through the user's Codex CLI login.
 
 ## Reporting feedback

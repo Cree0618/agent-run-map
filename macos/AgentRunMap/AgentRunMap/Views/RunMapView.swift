@@ -567,14 +567,14 @@ struct RunMapView: View {
                     .accessibilityHint("Jump to current work")
                 }
                 if appModel.hasAITitles {
-                    Label("AI titles", systemImage: "sparkles")
+                    Label("Better titles", systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(Color.accentColor.opacity(0.14), in: Capsule())
                         .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1))
-                        .help(appModel.aiTitlesModel.map { "Cached from \($0)" } ?? "AI titles active")
+                        .help(appModel.aiTitlesModel.map { "Cached from \($0)" } ?? "Better titles active")
                 }
                 statChip("wrench.and.screwdriver", s.toolCalls, tint: .orange, label: "tools")
                 statChip("text.bubble", s.turnCount, tint: .blue, label: "turns")
@@ -597,7 +597,7 @@ struct RunMapView: View {
                         ProgressView()
                             .controlSize(.regular)
                     } else {
-                        Label("AI titles", systemImage: "sparkles")
+                        Label("Better titles", systemImage: "sparkles")
                             .labelStyle(.titleAndIcon)
                     }
                 }
@@ -607,12 +607,12 @@ struct RunMapView: View {
                 .help("Sends sanitized station labels, kind/status, tool counts, and file basenames to Codex; commands, summaries, session IDs, full paths, and tool I/O stay local")
 
                 if appModel.hasAITitles {
-                    Button("Clear AI") {
+                    Button("Clear titles") {
                         appModel.clearAITitles()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
-                    .help("Remove AI titles and use heuristics again")
+                    .help("Remove better titles and use heuristics again")
                 }
 
                 // Both labels always occupy space (opacity swap) so the button

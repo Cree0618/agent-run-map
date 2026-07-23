@@ -145,9 +145,9 @@ defaults write local.AgentRunMap CodexCLIPath "/full/path/to/codex"
 export CODEX_CLI="/full/path/to/codex"
 ```
 
-### AI titles (button)
+### Better titles (button)
 
-Map header **AI titles** runs your local **Codex CLI** (no separate API key):
+Map header **Better titles** runs your local **Codex CLI** (no separate API key):
 
 ```bash
 codex exec -m gpt-5.4-mini --ephemeral --output-schema … -o titles.json - < prompt.txt

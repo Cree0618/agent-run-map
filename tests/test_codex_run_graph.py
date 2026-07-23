@@ -729,8 +729,8 @@ class CodexRunGraphTests(unittest.TestCase):
         self.assertTrue(any(node.kind == "edit" for node in nodes))
 
     def test_plan_title_aliases_match_rewritten_wording(self):
-        left = "Harden and speed up AI title generation"
-        right = "Speed up AI title generation and harden paths"
+        left = "Harden and speed up Better title generation"
+        right = "Speed up Better title generation and harden paths"
         self.assertTrue(graph.titles_are_plan_aliases(left, right))
         self.assertGreaterEqual(graph.plan_step_title_similarity(left, right), 0.55)
         self.assertFalse(
@@ -846,7 +846,7 @@ class CodexRunGraphTests(unittest.TestCase):
                 title="full plan",
                 plan_steps=[
                     {
-                        "step": "Harden and speed up AI title generation",
+                        "step": "Harden and speed up Better title generation",
                         "status": "pending",
                     },
                     {
@@ -868,7 +868,7 @@ class CodexRunGraphTests(unittest.TestCase):
                 title="rewritten titles",
                 plan_steps=[
                     {
-                        "step": "Speed up AI title generation and harden paths",
+                        "step": "Speed up Better title generation and harden paths",
                         "status": "in_progress",
                     },
                     {
@@ -895,7 +895,7 @@ class CodexRunGraphTests(unittest.TestCase):
                 title="title work done",
                 plan_steps=[
                     {
-                        "step": "Speed up AI title generation and harden paths",
+                        "step": "Speed up Better title generation and harden paths",
                         "status": "completed",
                     },
                     {
@@ -924,7 +924,7 @@ class CodexRunGraphTests(unittest.TestCase):
         # Spine keeps the original fullest wording.
         self.assertEqual(
             title_step.title,
-            "Harden and speed up AI title generation",
+            "Harden and speed up Better title generation",
         )
         self.assertEqual(title_step.status, "done")
         self.assertEqual(title_step.tool_calls, 1)
@@ -1019,7 +1019,7 @@ class CodexRunGraphTests(unittest.TestCase):
                         "status": "in_progress",
                     },
                     {
-                        "step": "Harden AI title generation paths",
+                        "step": "Harden Better title generation paths",
                         "status": "pending",
                     },
                     # Final step may absorb trailing work; keep title step non-final.

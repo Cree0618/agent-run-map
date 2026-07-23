@@ -10,7 +10,7 @@ viewer for Codex rollout logs.
 - Failure highlighting and time-scaled layouts
 - Live updates for an active session
 - Markdown handoffs and station drill-down
-- Optional Resume, Fork, and AI titles through a local Codex CLI installation
+- Optional Resume, Fork, and Better titles through a local Codex CLI installation
 
 ## Installation
 
@@ -30,7 +30,7 @@ Rollouts may contain private prompts, source excerpts, commands, local paths,
 and credentials printed by tools. Do not attach an unreviewed rollout or
 uncropped screenshot to a public issue.
 
-Normal browsing and parsing remain local. AI titles are opt-in per session and
+Normal browsing and parsing remain local. Better titles are opt-in per session and
 send only sanitized labels, kind/status, counts, and file basenames through the
 user's Codex CLI login. Commands, summaries, IDs, full paths, and tool I/O stay
 local.

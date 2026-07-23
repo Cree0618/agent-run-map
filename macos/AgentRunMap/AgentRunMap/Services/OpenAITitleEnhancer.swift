@@ -22,9 +22,9 @@ enum TitleEnhancerError: LocalizedError {
         case .processFailed(let code, let err):
             return "codex exec failed (exit \(code)): \(err)"
         case .processTimedOut:
-            return "AI title generation timed out after 75 seconds."
+            return "Better title generation timed out after 75 seconds."
         case .outputTooLarge(let source, let limit):
-            return "AI title generation \(source) exceeded the \(limit / 1_024) KB safety limit."
+            return "Better title generation \(source) exceeded the \(limit / 1_024) KB safety limit."
         case .decodeFailed(let detail):
             return "Could not parse Codex response: \(detail)"
         case .noTitlesReturned:

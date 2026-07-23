@@ -20,7 +20,7 @@ escape the expected file locations, or send data over the network.
 ## Sensitive-data model
 
 Rollouts and exports may contain secrets even when Agent Run Map is functioning
-as designed. Review and redact them before sharing. The optional AI-title action
+as designed. Review and redact them before sharing. The optional Better titles action
 sends a bounded, sanitized metadata subset to the service configured by Codex
 CLI after per-session confirmation; see the root README for the exact fields.
 Resume and Fork are separate, explicit user actions that launch Codex with the

@@ -1,7 +1,7 @@
 # Agent Run Map — Feature exploration
 
 **Date:** 2026-07-16  
-**Context:** Looking at the current UI and functions (session list, metro map, kind-colored work, collapsible inspector, drill-down, AI titles, markdown) — the app is already past “log viewer.” The high-leverage next features turn it into a **reasoning instrument** for long agent runs.
+**Context:** Looking at the current UI and functions (session list, metro map, kind-colored work, collapsible inspector, drill-down, Better titles, markdown) — the app is already past “log viewer.” The high-leverage next features turn it into a **reasoning instrument** for long agent runs.
 
 This shortlist is ordered by **value × uniqueness** for *this* project.
 
@@ -14,7 +14,7 @@ This shortlist is ordered by **value × uniqueness** for *this* project.
 | Sessions | Menu bar + sidebar list; one-line titles; Codex-style fork numbers `(2)`, `(3)` |
 | Map | Metro spine + work/subagent branches; kind-colored markers & plates; route insets |
 | Inspector | User message / outcome (markdown, collapsible); tool counts; contained work / tool groups; drill + Back |
-| Titles | Heuristic shorteners + optional Codex CLI AI titles (cached) |
+| Titles | Heuristic shorteners + optional Better titles via Codex CLI (cached) |
 | Data | `scripts/codex_run_graph.py` → JSON graph from `~/.codex` rollouts |
 
 ---
@@ -101,7 +101,7 @@ This shortlist is ordered by **value × uniqueness** for *this* project.
 
 ### 8. Narrative export
 
-**Why:** AI titles + markdown outcomes + structure ≈ a postmortem already.
+**Why:** Better titles + markdown outcomes + structure ≈ a postmortem already.
 
 **Idea:** **Export as Markdown / Notion**: Goal → turns → key work → failures → final outcome. Optionally one Codex CLI pass to polish the story.
 
