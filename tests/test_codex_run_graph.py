@@ -442,6 +442,41 @@ class CodexRunGraphTests(unittest.TestCase):
         self.assertEqual(disk["touch_count"], 2)
         self.assertEqual(len({touch["id"] for touch in disk["touches"]}), 2)
 
+    def test_build_disk_index_counts_items_past_touch_limit(self):
+        node = graph.GraphNode(
+            id="turn_1_edit_1",
+            kind="edit",
+            title="Two file patch",
+            status="ok",
+            ts_start="2026-01-01T00:00:10Z",
+            ts_end="2026-01-01T00:00:12Z",
+            files=["a.py", "b.py"],
+            tool_io=[
+                {
+                    "seq": 5,
+                    "call_id": "c1",
+                    "family": "patch",
+                    "input": (
+                        "*** Update File: a.py\n@@\n-old\n+new\n"
+                        "*** Add File: b.py\n+hello\n"
+                    ),
+                    "status": "ok",
+                }
+            ],
+        )
+
+        with patch.object(graph, "MAX_DISK_TOUCHES", 1):
+            disk = graph.build_disk_index([node])
+
+        self.assertEqual(len(disk["touches"]), 1)
+        self.assertEqual(disk["touches_overflow"], 1)
+        self.assertEqual(disk["touch_count"], 2)
+        self.assertEqual(disk["file_count"], 2)
+        self.assertEqual(disk["files_overflow"], 1)
+        self.assertEqual(disk["add_count"], 1)
+        self.assertEqual(disk["update_count"], 1)
+        self.assertEqual(disk["delete_count"], 0)
+
     def test_build_disk_index_keeps_files_after_capped_patch_preview(self):
         patch_text = (
             "*** Begin Patch\n"
@@ -1050,7 +1085,7 @@ class CodexRunGraphTests(unittest.TestCase):
                     "type": "event_msg",
                     "payload": {
                         "type": "task_started",
-                        "turn_id": "019f69a4-92a4-70a1-aa94-e561edd7a40e",
+                        "turn_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
                     },
                 },
                 {
@@ -1085,7 +1120,7 @@ class CodexRunGraphTests(unittest.TestCase):
         session, events = graph.parse_rollout(path)
         nodes, spine, _ = graph.build_graph(session, events, highlights=False)
         turn = next(node for node in nodes if node.kind == "turn")
-        self.assertEqual(turn.turn_id, "019f69a4-92a4-70a1-aa94-e561edd7a40e")
+        self.assertEqual(turn.turn_id, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
         work = [n for n in nodes if n.id in turn.children]
         self.assertTrue(work)
         self.assertTrue(all(n.turn_id == turn.turn_id for n in work))
@@ -1096,11 +1131,11 @@ class CodexRunGraphTests(unittest.TestCase):
             "nodes": [n.__dict__ for n in nodes],
         }
         turn_json = next(n for n in payload["nodes"] if n["kind"] == "turn")
-        self.assertEqual(turn_json["turn_id"], "019f69a4-92a4-70a1-aa94-e561edd7a40e")
+        self.assertEqual(turn_json["turn_id"], "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 
     def test_plan_step_inherits_turn_id_from_preceding_task_start(self):
         session = graph.SessionRef(session_id="session", rollout_path="rollout.jsonl")
-        turn_id = "019f69a4-92a4-70a1-aa94-e561edd7a40e"
+        turn_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
         events = [
             graph.Event(
                 id="e0", seq=0, ts="2026-01-01T00:00:00Z", kind="task_start",
@@ -1187,6 +1222,8 @@ class CodexRunGraphTests(unittest.TestCase):
         self.assertIn("## Map topology", markdown)
         self.assertIn("```mermaid", markdown)
         self.assertIn("flowchart TD", markdown)
+        self.assertIn('goal(["COMP Goal<br/>Fix the exporter"])', markdown)
+        self.assertIn("goal --> turn_1", markdown)
         # Line breaks in node labels must be Mermaid <br/>, not a literal \n.
         self.assertIn('turn_1["FAIL Turn<br/>1. Implement Markdown export"]:::failed', markdown)
 

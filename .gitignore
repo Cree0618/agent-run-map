@@ -8,6 +8,8 @@
 .private/
 current-agent-run.md
 run-handoff-*.md
+/agent-run-map-view1.png
+/agent-run-map-view2.png
 
 # Xcode
 macos/**/xcuserdata/

@@ -2355,6 +2355,8 @@ def build_disk_index(nodes: list[GraphNode]) -> dict[str, Any]:
     """
     touches: list[dict[str, Any]] = []
     overflow = 0
+    all_paths: set[str] = set()
+    op_counts = {"add": 0, "update": 0, "delete": 0}
     # Compression can expose the same tool call through multiple graph nodes
     # (for example a cluster plus its nested edit node, or overlapping plan
     # phases). Track the physical call + operation ordinal so it is counted once
@@ -2381,6 +2383,8 @@ def build_disk_index(nodes: list[GraphNode]) -> dict[str, Any]:
         # Also surface edit-node files when tool_io was empty/stripped.
         if not patch_entries and node.kind == "edit" and node.files:
             for path in node.files:
+                all_paths.add(path)
+                op_counts["update"] += 1
                 if len(touches) >= MAX_DISK_TOUCHES:
                     overflow += 1
                     continue
@@ -2438,6 +2442,10 @@ def build_disk_index(nodes: list[GraphNode]) -> dict[str, Any]:
                 if source_kind != "node" and physical_key in seen_physical_touches:
                     continue
                 seen_physical_touches.add(physical_key)
+                operation = op.get("op") or "update"
+                all_paths.add(path)
+                if operation in op_counts:
+                    op_counts[operation] += 1
                 if len(touches) >= MAX_DISK_TOUCHES:
                     overflow += 1
                     continue
@@ -2450,7 +2458,7 @@ def build_disk_index(nodes: list[GraphNode]) -> dict[str, Any]:
                         "ts": node.ts_start,
                         "node_id": node.id,
                         "path": path,
-                        "op": op.get("op") or "update",
+                        "op": operation,
                         "status": entry.get("status") or node.status,
                         # Bounded body so Disk mode can show a diff without
                         # re-scanning the rollout when tool_io still holds it.
@@ -2487,25 +2495,20 @@ def build_disk_index(nodes: list[GraphNode]) -> dict[str, Any]:
         by_path.values(),
         key=lambda item: (item.get("last_ts") or "", item["path"]),
     )
-    files_overflow = 0
     if len(files) > MAX_DISK_FILES:
-        files_overflow = len(files) - MAX_DISK_FILES
         files = files[:MAX_DISK_FILES]
-
-    add_n = sum(1 for t in touches if t.get("op") == "add")
-    update_n = sum(1 for t in touches if t.get("op") == "update")
-    delete_n = sum(1 for t in touches if t.get("op") == "delete")
+    files_overflow = max(0, len(all_paths) - len(files))
 
     return {
         "touches": touches,
         "files": files,
         "touches_overflow": overflow,
         "files_overflow": files_overflow,
-        "file_count": len(by_path),
+        "file_count": len(all_paths),
         "touch_count": len(touches) + overflow,
-        "add_count": add_n,
-        "update_count": update_n,
-        "delete_count": delete_n,
+        "add_count": op_counts["add"],
+        "update_count": op_counts["update"],
+        "delete_count": op_counts["delete"],
     }
 
 
@@ -2753,6 +2756,16 @@ def _markdown_mermaid(
     """Compact Mermaid flowchart of the spine and a few child edges."""
     by_id = {node.id: node for node in nodes}
     visible = _limited_spine(spine, by_id, max_turns)
+    goal_id = next(
+        (
+            node_id
+            for node_id in spine
+            if node_id in by_id and by_id[node_id].kind == "goal"
+        ),
+        None,
+    )
+    if goal_id:
+        visible.insert(0, goal_id)
     lines = [
         "```mermaid",
         "flowchart TD",

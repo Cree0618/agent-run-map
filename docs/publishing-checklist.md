@@ -6,9 +6,9 @@ Use this checklist before the repository's first public push or release.
 
 - [x] Commit or otherwise preserve the intended source changes.
 - [x] Verify `current-agent-run.md` is absent from all currently reachable refs.
-- [x] Start public `main` from a clean beta commit. Keep the private development
-  archive outside the public repository.
-- [x] Re-run a high-confidence secret scan after rewriting history.
+- [x] Start public `main` from a clean beta commit.
+- [x] Remove `agent-run-map-view1.png` and `agent-run-map-view2.png` from every
+  public ref, ignore both names, then re-run the private-data scan.
 - [x] Use the MIT license for the source beta. Confirm that all contributed code
   and assets may be released under it.
 - [x] Use the public repository name `agent-run-map`.
@@ -16,21 +16,30 @@ Use this checklist before the repository's first public push or release.
 - [x] Push to a temporary private repository first and require all CI jobs to
   pass from a clean GitHub checkout.
 
-If a later scan finds a private export in a reachable ref, one common rewrite
-workflow, after committing or backing up local work, is:
+The local `main` history, private GitHub branch, and current beta tag do not
+contain the old screenshots. Keep those refs clean. If a later scan finds a
+private export, one common rewrite workflow, after committing or backing up
+local work, is:
 
 ```bash
-git filter-repo --path current-agent-run.md --invert-paths
+git filter-repo \
+  --path current-agent-run.md \
+  --path agent-run-map-view1.png \
+  --path agent-run-map-view2.png \
+  --invert-paths
 ```
 
 History rewriting changes commit IDs. Review the result locally before adding a
-public remote, and coordinate first if any existing collaborators rely on the
-old history.
+public remote, move a prerelease tag only if it should point at the new commit,
+and coordinate first if any existing collaborators rely on the old history. Push
+only reviewed public refs; do not use `git push --all` or `git push --mirror` from
+a checkout that also contains private archive or worktree refs.
 
 ## Source beta gate
 
 - [x] Run `python3 -m unittest discover -s tests -v` and Python compilation.
-- [x] Build the unsigned **Release** configuration from a clean clone.
+- [x] Build the unsigned **Release** configuration.
+- [ ] Repeat the Release build from a clean clone after the history rewrite.
 - [ ] Complete `docs/beta-testing.md` on a second macOS account or machine.
 - [x] Confirm the README clearly says that this is a source-only beta.
 - [x] Create a prerelease such as `v0.1.0-beta.1`, with known limitations and

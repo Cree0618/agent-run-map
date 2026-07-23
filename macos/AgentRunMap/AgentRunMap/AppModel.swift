@@ -181,7 +181,10 @@ final class AppModel: ObservableObject {
         guard !isSessionListBusy else { return }
         let recent: [SessionSummary]
         do {
-            recent = try await runner.listSessions(limit: Self.initialSessionListLimit + 1)
+            let limit = hasLoadedFullSessionIndex
+                ? Self.initialSessionListLimit + 1
+                : sessionListLimit + 1
+            recent = try await runner.listSessions(limit: limit)
         } catch {
             // A background poll must not replace a good list with an error.
             return
@@ -457,7 +460,8 @@ final class AppModel: ObservableObject {
                 SessionNavFrame(
                     path: path,
                     sessionId: $0.session.sessionId,
-                    title: $0.session.title ?? fromNodeTitle ?? listLabel(for: selectedSession ?? match)
+                    title: $0.session.title ?? fromNodeTitle ?? listLabel(for: selectedSession ?? match),
+                    summary: selectedSession
                 )
             }
         }
@@ -465,6 +469,7 @@ final class AppModel: ObservableObject {
         let result = await loadGraph(path: match.path, preserveCurrentOnFailure: true)
         switch result {
         case .loaded:
+            selectedSession = match
             if let parentFrame {
                 sessionNavStack.append(parentFrame)
             }
@@ -483,6 +488,8 @@ final class AppModel: ObservableObject {
         let result = await loadGraph(path: frame.path, preserveCurrentOnFailure: true)
         switch result {
         case .loaded:
+            selectedSession = frame.summary
+                ?? sessions.first(where: { $0.path == frame.path })
             sessionNavStack.removeLast()
         case .failed:
             childOpenError = graphError ?? "Could not return to parent session."
@@ -980,4 +987,5 @@ struct SessionNavFrame: Hashable, Identifiable {
     let path: String
     let sessionId: String
     let title: String
+    let summary: SessionSummary?
 }
