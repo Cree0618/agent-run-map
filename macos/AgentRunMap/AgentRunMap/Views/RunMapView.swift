@@ -72,13 +72,26 @@ struct RunMapView: View {
                 }
                 .listStyle(.sidebar)
                 .overlay {
-                    if filteredSessions.isEmpty && !appModel.isLoadingList {
+                    if appModel.sessions.isEmpty && appModel.isLoadingList {
+                        ProgressView("Scanning sessions…")
+                            .controlSize(.small)
+                    } else if appModel.sessions.isEmpty, let error = appModel.listError {
+                        ContentUnavailableView {
+                            Label("Could not load sessions", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(error)
+                        } actions: {
+                            Button("Try Again") {
+                                Task { await appModel.refreshSessions() }
+                            }
+                        }
+                    } else if filteredSessions.isEmpty {
                         ContentUnavailableView(
                             appModel.sessions.isEmpty ? "No sessions" : "No matching sessions",
                             systemImage: appModel.sessions.isEmpty ? "tray" : "magnifyingglass",
                             description: Text(
                                 appModel.sessions.isEmpty
-                                    ? "Run a Codex agent, then refresh."
+                                    ? "Run a Codex agent. New sessions appear automatically."
                                     : "Change the search, scope, or project filter."
                             )
                         )
@@ -226,12 +239,12 @@ struct RunMapView: View {
                     Button {
                         Task { await appModel.loadAllSessionsForFiltering() }
                     } label: {
-                        Label("Load all projects", systemImage: "folder.badge.plus")
+                        Label("Full history", systemImage: "clock.arrow.circlepath")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(appModel.isSessionListBusy)
-                    .help("Load the full session index so older projects appear")
+                    .help("Load the full session index so search, scopes, and projects include older sessions")
                 }
 
                 Spacer(minLength: 0)
@@ -326,7 +339,7 @@ struct RunMapView: View {
         return (monthID, monthTitle)
     }
 
-    /// Prefer Goal so the detail pane is filled after load / session switch.
+    /// Show current work for a live run; completed runs start at Goal.
     private func selectDefaultNode(force: Bool) {
         guard let graph = appModel.graph else {
             selectedNodeId = nil
@@ -340,11 +353,7 @@ struct RunMapView: View {
             return
         }
         detailHistory = []
-        if let goal = graph.nodes.first(where: { $0.kind == "goal" || $0.id == "goal" }) {
-            selectedNodeId = goal.id
-        } else if let first = graph.spine.first {
-            selectedNodeId = first
-        }
+        selectedNodeId = appModel.defaultSelectedNodeID
     }
 
     /// Selection from map / outline — replaces detail drill stack.
@@ -531,21 +540,31 @@ struct RunMapView: View {
                     .imageScale(.medium)
                 Spacer(minLength: 12)
                 if appModel.isLiveSession {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 7, height: 7)
-                            .shadow(color: Color.green.opacity(0.7), radius: 3)
-                        Text(appModel.isLiveRefreshing ? "UPDATING" : "LIVE")
-                            .font(.caption2.weight(.bold))
+                    Button {
+                        if let current = appModel.currentWorkNodeID {
+                            detailHistory = []
+                            selectedNodeId = current
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 7, height: 7)
+                                .shadow(color: Color.green.opacity(0.7), radius: 3)
+                            Text(appModel.isLiveRefreshing ? "UPDATING" : "LIVE")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundStyle(Color.green)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.green.opacity(0.12), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.green.opacity(0.28), lineWidth: 1))
+                        .contentShape(Capsule())
                     }
-                    .foregroundStyle(Color.green)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.green.opacity(0.12), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.green.opacity(0.28), lineWidth: 1))
-                    .help("Session in progress · the map updates when Codex appends to the rollout")
+                    .buttonStyle(.plain)
+                    .help("Session in progress · click to jump to current work")
                     .accessibilityLabel("Live session")
+                    .accessibilityHint("Jump to current work")
                 }
                 if appModel.hasAITitles {
                     Label("AI titles", systemImage: "sparkles")

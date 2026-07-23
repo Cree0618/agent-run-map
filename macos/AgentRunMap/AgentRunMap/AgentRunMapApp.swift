@@ -25,15 +25,8 @@ struct AgentRunMapApp: App {
     @AppStorage(AppContentZoom.storageKey) private var contentZoom = AppContentZoom.default
 
     var body: some Scene {
-        // Menu bar panel (click icon → session list)
-        MenuBarExtra("Agent Run Map", systemImage: "point.3.connected.trianglepath.dotted") {
-            MenuBarPopoverView()
-                .environmentObject(appModel)
-                .frame(width: 380, height: 460)
-        }
-        .menuBarExtraStyle(.window)
-
-        // Main map window (opened from popover)
+        // Keep the main window first so launching the app shows useful UI.
+        // Closing it leaves the menu-bar browser running.
         Window("Run Map", id: "run-map") {
             RunMapView()
                 .environmentObject(appModel)
@@ -68,6 +61,13 @@ struct AgentRunMapApp: App {
                 Text("Current size: \(AppContentZoom.percentLabel(contentZoom))")
             }
         }
+
+        MenuBarExtra("Agent Run Map", systemImage: "point.3.connected.trianglepath.dotted") {
+            MenuBarPopoverView()
+                .environmentObject(appModel)
+                .frame(width: 380, height: 460)
+        }
+        .menuBarExtraStyle(.window)
 
         Settings {
             TerminalSettingsView()

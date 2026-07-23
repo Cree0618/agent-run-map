@@ -851,6 +851,33 @@ def _cap_text(val: Any, limit: int = 8_000) -> str | None:
     return s if len(s) <= limit else s[: limit - 1] + "…"
 
 
+def continuation_reference(name: str | None, args: Any) -> tuple[str, str] | None:
+    """Return the process handle consumed by a wait/write continuation call."""
+    family = tool_family(name)
+    if family not in ("wait", "write_stdin"):
+        return None
+    parsed = parse_args_blob(args)
+    if not isinstance(parsed, dict):
+        return None
+    if family == "wait" and parsed.get("cell_id") is not None:
+        return ("cell", str(parsed["cell_id"]))
+    if parsed.get("session_id") is not None:
+        return ("session", str(parsed["session_id"]))
+    return None
+
+
+def continuation_handles(output: str | None) -> list[tuple[str, str]]:
+    """Find process handles emitted when a command yields before completion."""
+    if not output:
+        return []
+    handles: list[tuple[str, str]] = []
+    for match in re.finditer(r"\bcell ID ([A-Za-z0-9._:-]+)", output, re.I):
+        handles.append(("cell", match.group(1)))
+    for match in re.finditer(r"session:(\d+)\b", output, re.I):
+        handles.append(("session", match.group(1)))
+    return list(dict.fromkeys(handles))
+
+
 @dataclass
 class Event:
     id: str
@@ -1053,6 +1080,8 @@ def parse_rollout(path: Path) -> tuple[SessionRef, list[Event]]:
     session = SessionRef(session_id=path.stem, rollout_path=str(path))
     seq = 0
     pending_calls: dict[str, list[int]] = {}  # call_id -> normalized event indices
+    continuation_targets: dict[tuple[str, str], list[int]] = {}
+    continuation_calls: dict[str, tuple[str, str]] = {}
     saw_session_meta = False
 
     # filename uuid fallback
@@ -1307,6 +1336,10 @@ def parse_rollout(path: Path) -> tuple[SessionRef, list[Event]]:
                     args = payload.get("arguments")
                     if args is None:
                         args = payload.get("input")
+                    if call_id:
+                        reference = continuation_reference(name, args)
+                        if reference:
+                            continuation_calls[call_id] = reference
                     normalized = normalize_tool_call_events(
                         name, args, call_id=call_id, seq=seq, ts=ts
                     )
@@ -1339,15 +1372,49 @@ def parse_rollout(path: Path) -> tuple[SessionRef, list[Event]]:
                             output_text=out_text,
                         )
                     )
-                    if call_id and call_id in pending_calls:
-                        for pending_index in pending_calls.pop(call_id):
+                    matched_pending = (
+                        pending_calls.pop(call_id)
+                        if call_id and call_id in pending_calls
+                        else []
+                    )
+                    for pending_index in matched_pending:
+                        pending = events[pending_index]
+                        if pending.tool_family == "spawn_agent" and status == "ok":
+                            pending.status = "active"
+                        else:
+                            pending.status = status
+                        pending.exit_code = code
+                        pending.output_text = out_text
+
+                    # A handle can sit after a long progress log that is clipped
+                    # from the text shown in the app. Scan the full result value.
+                    next_handles = continuation_handles(_flatten_tool_payload(out))
+                    continuation = (
+                        continuation_calls.pop(call_id, None) if call_id else None
+                    )
+                    continued_indexes = (
+                        continuation_targets.get(continuation, [])
+                        if continuation
+                        else []
+                    )
+                    if continued_indexes:
+                        for pending_index in continued_indexes:
                             pending = events[pending_index]
-                            if pending.tool_family == "spawn_agent" and status == "ok":
-                                pending.status = "active"
+                            pending.output_text = out_text
+                            if next_handles:
+                                pending.status = "unknown"
+                                pending.exit_code = None
                             else:
                                 pending.status = status
-                            pending.exit_code = code
-                            pending.output_text = out_text
+                                pending.exit_code = code
+                        for handle in next_handles:
+                            continuation_targets[handle] = continued_indexes
+                    elif continuation is None and matched_pending and next_handles:
+                        for pending_index in matched_pending:
+                            events[pending_index].status = "unknown"
+                            events[pending_index].exit_code = None
+                        for handle in next_handles:
+                            continuation_targets[handle] = matched_pending
                     seq += 1
                 continue
 
@@ -2008,7 +2075,7 @@ def build_graph(
         id="goal",
         kind="goal",
         title=goal_title,
-        status="done",
+        status="active" if session.in_progress else "done",
         ts_start=session.started_at or (events[0].ts if events else ""),
         ts_end=session.updated_at,
         depth_hint=0,

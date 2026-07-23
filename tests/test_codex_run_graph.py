@@ -182,6 +182,128 @@ class CodexRunGraphTests(unittest.TestCase):
 
         self.assertEqual(events[0].title, "Done")
 
+    def test_yielded_command_uses_final_continuation_result(self):
+        path = self.write_rollout(
+            [
+                {
+                    "timestamp": "2026-01-01T00:00:00Z",
+                    "type": "event_msg",
+                    "payload": {"type": "task_started", "turn_id": "turn-1"},
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:01Z",
+                    "type": "event_msg",
+                    "payload": {"type": "user_message", "message": "Run the long job"},
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:02Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "custom_tool_call",
+                        "name": "exec",
+                        "call_id": "exec-call",
+                        "input": (
+                            'const r = await tools.exec_command({"cmd":"long-job"});'
+                        ),
+                    },
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:03Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "custom_tool_call_output",
+                        "call_id": "exec-call",
+                        "output": "Script running with cell ID 77",
+                    },
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:04Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "name": "wait",
+                        "call_id": "wait-call",
+                        "arguments": '{"cell_id":"77"}',
+                    },
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:05Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call_output",
+                        "call_id": "wait-call",
+                        "output": [
+                            {
+                                "type": "input_text",
+                                "text": "Script completed\n" + ("progress\n" * 1_000),
+                            },
+                            {"type": "input_text", "text": "session:30812"},
+                        ],
+                    },
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:06Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "name": "write_stdin",
+                        "call_id": "write-call",
+                        "arguments": '{"session_id":30812,"chars":""}',
+                    },
+                },
+                {
+                    "timestamp": "2026-01-01T00:00:07Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call_output",
+                        "call_id": "write-call",
+                        "output": "Process exited with code 0\nFinal output",
+                    },
+                },
+            ]
+        )
+
+        _, events = graph.parse_rollout(path)
+        command = next(
+            event
+            for event in events
+            if event.kind == "tool_call" and event.tool_family == "command"
+        )
+
+        self.assertEqual(command.command, "long-job")
+        self.assertEqual(command.status, "ok")
+        self.assertEqual(command.exit_code, 0)
+        self.assertIn("Final output", command.output_text)
+        self.assertNotIn("progress", command.output_text)
+
+    def test_live_session_marks_goal_active(self):
+        events = [
+            graph.Event(
+                id="e0",
+                seq=0,
+                ts="2026-01-01T00:00:00Z",
+                kind="user_message",
+                title="Build the app",
+                text="Build the app",
+            )
+        ]
+        live = graph.SessionRef(
+            session_id="session",
+            rollout_path="rollout.jsonl",
+            in_progress=True,
+        )
+        complete = graph.SessionRef(
+            session_id="session",
+            rollout_path="rollout.jsonl",
+            in_progress=False,
+        )
+
+        live_nodes, _, _ = graph.build_graph(live, events)
+        complete_nodes, _, _ = graph.build_graph(complete, events)
+
+        self.assertEqual(live_nodes[0].status, "active")
+        self.assertEqual(complete_nodes[0].status, "done")
+
     def test_session_in_progress_tracks_task_boundaries(self):
         start = {
             "timestamp": "2026-01-01T00:00:00Z",

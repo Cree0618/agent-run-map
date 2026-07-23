@@ -346,9 +346,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Current spine station for a live run.
+    var currentWorkNodeID: String? {
+        guard let graph else { return nil }
+        let nodesByID = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0) })
+        if let active = graph.spine.reversed().first(where: {
+            nodesByID[$0]?.status == "active"
+        }) {
+            return active
+        }
+        return graph.spine.last(where: { nodesByID[$0]?.kind != "goal" })
+    }
+
     /// Preferred node to select when a graph first loads.
     var defaultSelectedNodeID: String? {
         guard let graph else { return nil }
+        if isLiveSession, let currentWorkNodeID {
+            return currentWorkNodeID
+        }
         if let goal = graph.nodes.first(where: { $0.kind == "goal" || $0.id == "goal" }) {
             return goal.id
         }
