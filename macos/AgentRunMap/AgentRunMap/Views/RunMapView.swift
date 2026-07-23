@@ -571,7 +571,7 @@ struct RunMapView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 6)
                         .background(Color.accentColor.opacity(0.14), in: Capsule())
                         .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1))
                         .help(appModel.aiTitlesModel.map { "Cached from \($0)" } ?? "Better titles active")
