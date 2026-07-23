@@ -48,13 +48,26 @@ struct DiskFilmstripView: View {
                 // (otherwise the toolbar floats mid-window when Disk is empty).
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HSplitView {
-                    leftPane
-                        .frame(minWidth: 240, idealWidth: 300, maxWidth: 420)
-                    diffPane
-                        .frame(minWidth: 280)
+                GeometryReader { proxy in
+                    HSplitView {
+                        leftPane
+                            .frame(
+                                minWidth: 240,
+                                idealWidth: 300,
+                                maxWidth: 420,
+                                maxHeight: .infinity
+                            )
+                        diffPane
+                            .frame(
+                                minWidth: 280,
+                                maxWidth: .infinity,
+                                maxHeight: .infinity
+                            )
+                    }
+                    // HSplitView can keep its small AppKit ideal size inside a
+                    // flexible SwiftUI frame. Give it the pane's exact size.
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

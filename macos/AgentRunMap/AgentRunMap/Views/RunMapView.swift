@@ -1608,7 +1608,7 @@ struct NodeDetailView: View {
 
 private struct ToolIOSection: View {
     let entries: [ToolIOEntry]
-    @State private var sectionExpanded = true
+    @AppStorage("ToolIOSectionExpanded") private var sectionExpanded = true
     /// Bumped to force all child cards back to rolled-up state.
     @State private var collapseEpoch = 0
 
@@ -1657,10 +1657,6 @@ private struct ToolIOSection: View {
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
-        .onChange(of: entries.map(\.id).joined(separator: "|")) { _, _ in
-            sectionExpanded = true
-            collapseEpoch = 0
-        }
     }
 
     private var sectionToggle: some View {
@@ -2677,22 +2673,21 @@ private struct CollapsibleMessageCard: View {
         max(200, panel * 0.45)
     }
 
-    /// Reliable overflow decision: content length first, height measure as refinement.
+    /// Use the rendered height once SwiftUI has measured it. Text length only
+    /// supplies an initial guess during the first layout pass.
     private var overflows: Bool {
+        if contentHeight > 0 {
+            return contentHeight > collapsedPreviewMax + 1
+        }
+
         let count = message.count
 
         // Clearly short — never show collapse chrome (avoids shadow on full text).
         if count <= 140 && lineCount <= 3 { return false }
         if count <= 200 && lineCount <= 2 { return false }
 
-        // Clearly long — always collapse by default.
+        // Initial guess before the rendered height arrives.
         if count > 240 || lineCount > 5 { return true }
-
-        // Borderline: prefer measured height when available.
-        if contentHeight > 0 {
-            return contentHeight > collapsedPreviewMax + 8
-        }
-        // Before measure settles, treat denser medium messages as collapsible.
         return count > 160 || lineCount > 3
     }
 

@@ -29,81 +29,58 @@ struct MetroMapView: View {
 
     var body: some View {
         let layout = layout
-        ScrollViewReader { proxy in
-            ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    // Board: tinted paper, blueprint dot grid, hairline edge + soft shadow
-                    MetroBoardBackground(size: layout.canvasSize)
+        ScrollView([.horizontal, .vertical]) {
+            ZStack(alignment: .topLeading) {
+                // Board: tinted paper, blueprint dot grid, hairline edge + soft shadow
+                MetroBoardBackground(size: layout.canvasSize)
 
-                    // Routes use the same coordinate space as station.position
-                    // (origin top-leading of this ZStack).
-                    MetroRoutesCanvas(
-                        layout: layout,
-                        dimmed: failureModeActive,
-                        highlightNodeIDs: failureHighlightIDs
+                // Routes use the same coordinate space as station.position
+                // (origin top-leading of this ZStack).
+                MetroRoutesCanvas(
+                    layout: layout,
+                    dimmed: failureModeActive,
+                    highlightNodeIDs: failureHighlightIDs
+                )
+                .frame(width: layout.canvasSize.width, height: layout.canvasSize.height)
+                .allowsHitTesting(false)
+
+                chromeLabels(layout: layout)
+
+                ForEach(layout.stations) { station in
+                    let dimmed = failureModeActive && !failureHighlightIDs.contains(station.nodeID)
+                    MetroStationButton(
+                        station: station,
+                        isSelected: selectedNodeID == station.nodeID,
+                        isHovered: hoveredStationID == station.id
+                    ) {
+                        selectedNodeID = station.nodeID
+                    }
+                    .contextMenu {
+                        if let node = graph.nodes.first(where: { $0.id == station.nodeID }) {
+                            agencyContextMenu(for: node)
+                        }
+                    }
+                    .opacity(dimmed ? 0.22 : 1)
+                    .saturation(dimmed ? 0.35 : 1)
+                    // Anchor: marker *center* == station.position (same as route endpoints)
+                    .offset(
+                        x: station.position.x - MetroStationButton.markerCenterX(for: station.labelSide),
+                        y: station.position.y - MetroStationButton.markerCenterY
                     )
-                    .frame(width: layout.canvasSize.width, height: layout.canvasSize.height)
-                    .allowsHitTesting(false)
-
-                    chromeLabels(layout: layout)
-
-                    // Stable layout targets let selection center a station in both axes.
-                    ForEach(layout.stations) { station in
-                        Color.clear
-                            .frame(width: 1, height: 1)
-                            .position(station.position)
-                            .id(scrollTargetID(for: station.nodeID))
-                            .allowsHitTesting(false)
-                    }
-
-                    ForEach(layout.stations) { station in
-                        let dimmed = failureModeActive && !failureHighlightIDs.contains(station.nodeID)
-                        MetroStationButton(
-                            station: station,
-                            isSelected: selectedNodeID == station.nodeID,
-                            isHovered: hoveredStationID == station.id
-                        ) {
-                            selectedNodeID = station.nodeID
-                        }
-                        .contextMenu {
-                            if let node = graph.nodes.first(where: { $0.id == station.nodeID }) {
-                                agencyContextMenu(for: node)
-                            }
-                        }
-                        .opacity(dimmed ? 0.22 : 1)
-                        .saturation(dimmed ? 0.35 : 1)
-                        // Anchor: marker *center* == station.position (same as route endpoints)
-                        .offset(
-                            x: station.position.x - MetroStationButton.markerCenterX(for: station.labelSide),
-                            y: station.position.y - MetroStationButton.markerCenterY
-                        )
-                        .zIndex(zIndex(for: station) + (dimmed ? 0 : 5))
-                        .onHover { hovering in
-                            if hovering {
-                                hoveredStationID = station.id
-                            } else if hoveredStationID == station.id {
-                                hoveredStationID = nil
-                            }
+                    .zIndex(zIndex(for: station) + (dimmed ? 0 : 5))
+                    .onHover { hovering in
+                        if hovering {
+                            hoveredStationID = station.id
+                        } else if hoveredStationID == station.id {
+                            hoveredStationID = nil
                         }
                     }
                 }
-                .frame(width: layout.canvasSize.width, height: layout.canvasSize.height, alignment: .topLeading)
-                .padding(28)
             }
-            .background(Color(nsColor: .windowBackgroundColor))
-            .task(id: selectedNodeID) {
-                await Task.yield()
-                if let selectedNodeID {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        proxy.scrollTo(scrollTargetID(for: selectedNodeID), anchor: .center)
-                    }
-                }
-            }
+            .frame(width: layout.canvasSize.width, height: layout.canvasSize.height, alignment: .topLeading)
+            .padding(28)
         }
-    }
-
-    private func scrollTargetID(for nodeID: String) -> String {
-        "station:\(nodeID)"
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func zIndex(for station: MetroStation) -> Double {
@@ -293,13 +270,13 @@ private struct MetroRoutesCanvas: View {
                 let b = main.points[1]
                 let y = min(a.y + 88, (a.y + b.y) / 2)
                 var arrow = Path()
-                arrow.move(to: CGPoint(x: layout.mainX - 10, y: y - 8))
-                arrow.addLine(to: CGPoint(x: layout.mainX, y: y + 5))
-                arrow.addLine(to: CGPoint(x: layout.mainX + 10, y: y - 8))
+                arrow.move(to: CGPoint(x: layout.mainX - 7, y: y - 6))
+                arrow.addLine(to: CGPoint(x: layout.mainX, y: y + 4))
+                arrow.addLine(to: CGPoint(x: layout.mainX + 7, y: y - 6))
                 context.stroke(
                     arrow,
-                    with: .color(Color.primary.opacity(0.75)),
-                    style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+                    with: .color(color(for: main.kind).opacity(dimmed ? 0.35 : 1)),
+                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
                 )
             }
         }
@@ -425,7 +402,7 @@ private struct MetroRoutesCanvas: View {
 
     private func color(for kind: MetroRouteKind) -> Color {
         switch kind {
-        case .main: return Color.primary.opacity(0.88)
+        case .main: return Color(nsColor: .secondaryLabelColor)
         case .failed: return Color.red.opacity(0.75)
         case .subagent: return Color.purple.opacity(0.8)
         case .activity(let phase): return phase.metroColor.opacity(0.65)

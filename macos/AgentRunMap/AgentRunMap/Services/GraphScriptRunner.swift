@@ -132,8 +132,17 @@ actor GraphScriptRunner {
         do {
             try process.run()
         } catch {
+            try? stdout.fileHandleForReading.close()
+            try? stdout.fileHandleForWriting.close()
+            try? stderr.fileHandleForReading.close()
+            try? stderr.fileHandleForWriting.close()
             throw GraphScriptError.launchFailed(error.localizedDescription)
         }
+
+        // Process copied these pipe ends into the child. Close the parent's
+        // copies so readers see EOF and each poll frees all four handles.
+        try? stdout.fileHandleForWriting.close()
+        try? stderr.fileHandleForWriting.close()
 
         // Drain both pipes while Python is running. Waiting for termination before
         // reading can deadlock once a large graph fills the OS pipe buffer.
@@ -158,10 +167,14 @@ actor GraphScriptRunner {
             }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        process.waitUntilExit()
+        // The loop already observed process.isRunning become false. Calling
+        // waitUntilExit() after that can miss Foundation's exit notification
+        // and wait forever, which blocks every later request on this actor.
 
         let outCapture = await stdoutTask.value
         let errCapture = await stderrTask.value
+        try? stdout.fileHandleForReading.close()
+        try? stderr.fileHandleForReading.close()
         if Task.isCancelled { throw CancellationError() }
         if timedOut { throw GraphScriptError.timedOut }
         if outCapture.overflowed { throw GraphScriptError.outputTooLarge }
