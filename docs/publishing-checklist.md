@@ -39,7 +39,7 @@ a checkout that also contains private archive or worktree refs.
 
 - [x] Run `python3 -m unittest discover -s tests -v` and Python compilation.
 - [x] Build the unsigned **Release** configuration.
-- [ ] Repeat the Release build from a clean clone after the history rewrite.
+- [x] Repeat the Release build from a clean clone after the history rewrite.
 - [ ] Complete `docs/beta-testing.md` on a second macOS account or machine.
 - [x] Confirm the README clearly says that this is a source-only beta.
 - [x] Create a prerelease such as `v0.1.0-beta.1`, with known limitations and
