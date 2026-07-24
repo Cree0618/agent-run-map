@@ -728,8 +728,12 @@ struct RunMapView: View {
     private func statChip(_ systemImage: String, _ value: Int?, tint: Color, label: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(
+                    size: systemImage == "wrench.and.screwdriver" ? 11 : 12,
+                    weight: .semibold
+                ))
                 .foregroundStyle(tint)
+                .frame(width: 16, height: 16)
             Text("\(value ?? 0) \(label)")
                 .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(.secondary)
