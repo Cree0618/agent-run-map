@@ -3124,16 +3124,33 @@ def write_output(text: str, destination: str | None) -> None:
         sys.stdout.write(text)
 
 
+def rollout_snapshots(root: Path) -> list[tuple[Path, os.stat_result]]:
+    """Return readable rollout paths with stable metadata, newest first."""
+    snapshots: list[tuple[Path, os.stat_result]] = []
+    try:
+        for path in root.rglob("rollout-*.jsonl"):
+            try:
+                snapshots.append((path, path.stat()))
+            except OSError:
+                # Rollouts can be archived or pruned while a live scan runs.
+                continue
+    except OSError:
+        # Keep any paths collected before an unreadable directory stopped rglob.
+        pass
+    snapshots.sort(key=lambda item: item[1].st_mtime, reverse=True)
+    return snapshots
+
+
 def find_default_rollout() -> Path | None:
     root = Path.home() / ".codex" / "sessions"
     if not root.is_dir():
         return None
-    files = sorted(root.rglob("rollout-*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    snapshots = rollout_snapshots(root)
     # prefer a substantial one
-    for p in files:
-        if p.stat().st_size > 500_000:
-            return p
-    return files[0] if files else None
+    for path, stat in snapshots:
+        if stat.st_size > 500_000:
+            return path
+    return snapshots[0][0] if snapshots else None
 
 
 def rollout_in_progress(path: Path, *, block_size: int = 64 * 1024) -> bool:
@@ -3242,20 +3259,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.list:
         root = Path.home() / ".codex" / "sessions"
-        files = sorted(
-            root.rglob("rollout-*.jsonl"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
+        snapshots = rollout_snapshots(root)
         if args.list_limit > 0:
-            files = files[: args.list_limit]
+            snapshots = snapshots[: args.list_limit]
         if args.json:
             items = []
-            for p in files:
-                try:
-                    st = p.stat()
-                except OSError:
-                    continue
+            for p, st in snapshots:
                 # Cheap title: first user_message peek (first 256KB)
                 title = None
                 session_id = None
@@ -3327,8 +3336,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Could not write output: {error}", file=sys.stderr)
                 return 1
             return 0
-        for p in files:
-            sz = p.stat().st_size // 1024
+        for p, st in snapshots:
+            sz = st.st_size // 1024
             print(f"{sz:6d}KB  {p}")
         return 0
 

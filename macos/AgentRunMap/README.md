@@ -166,7 +166,7 @@ Cached at:
 
 `~/Library/Application Support/AgentRunMap/title-cache/<session_id>.json`
 
-**Clear AI** drops the cache for the open session and restores heuristic titles.
+**Clear titles** drops the cache for the open session and restores heuristic titles.
 
 Optional path overrides are the same as for agent actions (`CodexCLIPath` / `CODEX_CLI`).
 

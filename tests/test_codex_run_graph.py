@@ -119,6 +119,37 @@ class CodexRunGraphTests(unittest.TestCase):
             self.assertEqual(payload["sessions"][0]["session_id"], "session-id")
             self.assertTrue(payload["sessions"][0]["is_subagent"])
 
+    def test_session_listing_skips_rollouts_that_cannot_be_stat_ed(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            home = Path(temp_dir)
+            sessions = home / ".codex" / "sessions" / "2026" / "01" / "01"
+            sessions.mkdir(parents=True)
+            missing = sessions / "rollout-missing.jsonl"
+            missing.symlink_to(home / "already-archived.jsonl")
+            rollout = (
+                sessions
+                / "rollout-2026-01-01T00-00-00-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"
+            )
+            rollout.write_text(
+                json.dumps(
+                    {
+                        "type": "session_meta",
+                        "payload": {"id": "session-id", "cwd": "/tmp/project"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            stdout = StringIO()
+            with patch.object(graph.Path, "home", return_value=home), redirect_stdout(stdout):
+                status = graph.main(["--list", "--json"])
+                default_rollout = graph.find_default_rollout()
+
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(status, 0)
+            self.assertEqual([item["path"] for item in payload["sessions"]], [str(rollout)])
+            self.assertEqual(default_rollout, rollout)
+
     def test_session_listing_reports_latest_task_state_past_title_window(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             home = Path(temp_dir)
