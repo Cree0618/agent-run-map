@@ -1,6 +1,12 @@
 import AppKit
 import SwiftUI
 
+struct FailedToolFocus: Equatable {
+    let nodeID: String
+    let entryID: String?
+    let requestID: UUID
+}
+
 struct RunMapView: View {
     private enum Presentation: String, CaseIterable, Identifiable {
         case metro = "Metro"
@@ -26,6 +32,7 @@ struct RunMapView: View {
 
     @EnvironmentObject private var appModel: AppModel
     @State private var selectedNodeId: String?
+    @State private var failedToolFocus: FailedToolFocus?
     /// Stack of prior detail selections when drilling into tool groups / children.
     @State private var detailHistory: [String] = []
     @State private var presentation: Presentation = .metro
@@ -343,6 +350,7 @@ struct RunMapView: View {
     private func selectDefaultNode(force: Bool) {
         guard let graph = appModel.graph else {
             selectedNodeId = nil
+            failedToolFocus = nil
             detailHistory = []
             return
         }
@@ -353,6 +361,7 @@ struct RunMapView: View {
             return
         }
         detailHistory = []
+        failedToolFocus = nil
         selectedNodeId = appModel.defaultSelectedNodeID
     }
 
@@ -362,6 +371,7 @@ struct RunMapView: View {
             get: { selectedNodeId },
             set: { newValue in
                 detailHistory = []
+                failedToolFocus = nil
                 selectedNodeId = newValue
             }
         )
@@ -373,11 +383,13 @@ struct RunMapView: View {
         if let current = selectedNodeId {
             detailHistory.append(current)
         }
+        failedToolFocus = nil
         selectedNodeId = childId
     }
 
     private func goBackInDetail() {
         guard let previous = detailHistory.popLast() else { return }
+        failedToolFocus = nil
         selectedNodeId = previous
     }
 
@@ -485,7 +497,8 @@ struct RunMapView: View {
                                 titleOverrides: appModel.aiTitles,
                                 highlightFailures: appModel.highlightFailures,
                                 failureHighlightIDs: appModel.failureHighlightIDs,
-                                timeScaledLayout: appModel.timeScaledLayout
+                                timeScaledLayout: appModel.timeScaledLayout,
+                                focusRequestID: failedToolFocus?.requestID
                             )
                             // Stable per session; include AI flag so titles refresh without
                             // destroying gesture state on every unrelated redraw.
@@ -543,6 +556,7 @@ struct RunMapView: View {
                     Button {
                         if let current = appModel.currentWorkNodeID {
                             detailHistory = []
+                            failedToolFocus = nil
                             selectedNodeId = current
                         }
                     } label: {
@@ -580,7 +594,14 @@ struct RunMapView: View {
                 statChip("text.bubble", s.turnCount, tint: .blue, label: "turns")
                 statChip("point.3.connected.trianglepath.dotted", s.nodeCount, tint: .indigo, label: "nodes")
                 if let failed = s.failedTools, failed > 0 {
-                    statChip("xmark.octagon.fill", failed, tint: .red, label: "failed")
+                    Button(action: jumpToFailedTool) {
+                        statChip("xmark.octagon.fill", failed, tint: .red, label: "failed")
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Jump to the failed step and open its command")
+                    .accessibilityLabel("\(failed) failed")
+                    .accessibilityHint("Jump to the failed step and open its command")
                 }
 
                 Divider()
@@ -752,6 +773,7 @@ struct RunMapView: View {
         {
             NodeDetailView(
                 node: node,
+                failedToolFocus: failedToolFocus?.nodeID == node.id ? failedToolFocus : nil,
                 canGoBack: !detailHistory.isEmpty,
                 backTitle: backDestinationTitle,
                 onBack: goBackInDetail,
@@ -770,6 +792,28 @@ struct RunMapView: View {
         } else {
             Color.clear
         }
+    }
+
+    private func jumpToFailedTool() {
+        guard let graph = appModel.graph else { return }
+        let nodeWithFailedTool = graph.nodes.first { node in
+            node.toolIO.contains { $0.status?.lowercased() == "failed" }
+        }
+        guard let targetNode = nodeWithFailedTool
+            ?? graph.nodes.first(where: { $0.status.lowercased() == "failed" })
+        else { return }
+
+        let failedEntry = targetNode.toolIO.first {
+            $0.status?.lowercased() == "failed"
+        }
+        presentation = .metro
+        detailHistory = []
+        selectedNodeId = targetNode.id
+        failedToolFocus = FailedToolFocus(
+            nodeID: targetNode.id,
+            entryID: failedEntry?.id,
+            requestID: UUID()
+        )
     }
 }
 
@@ -914,6 +958,7 @@ struct AgencySecondaryMenuButtons: View {
 
 struct NodeDetailView: View {
     let node: GraphNode
+    let failedToolFocus: FailedToolFocus?
     let canGoBack: Bool
     let backTitle: String?
     let onBack: () -> Void
@@ -957,8 +1002,9 @@ struct NodeDetailView: View {
         let durationText = node.durationLabel
         let hasDuration = durationText != "—" && !durationText.isEmpty
 
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+        return ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
                 // MARK: Parent run (when viewing a child sub-agent session)
                 if let parent = appModel.sessionNavStack.last {
                     Button {
@@ -1022,6 +1068,7 @@ struct NodeDetailView: View {
                         .background(statusColor.opacity(0.16), in: Capsule())
                         .overlay(Capsule().strokeBorder(statusColor.opacity(0.25), lineWidth: 1))
                         .foregroundStyle(statusColor)
+                        .id("node-status")
                 }
 
                 // Station title without kind prefix (chip already shows kind).
@@ -1099,7 +1146,15 @@ struct NodeDetailView: View {
 
                 // MARK: Tool I/O
                 if !node.toolIO.isEmpty {
-                    ToolIOSection(entries: node.toolIO)
+                    ToolIOSection(
+                        entries: node.toolIO,
+                        failedToolFocus: failedToolFocus,
+                        onFocusedEntryReady: { entryID in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scrollProxy.scrollTo("toolio-entry-\(entryID)", anchor: .center)
+                            }
+                        }
+                    )
                 }
 
                 // MARK: Subagent jump
@@ -1274,9 +1329,17 @@ struct NodeDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                }
+                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .task(id: failedToolFocus?.requestID) {
+                guard failedToolFocus != nil, failedToolFocus?.entryID == nil else { return }
+                await Task.yield()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    scrollProxy.scrollTo("node-status", anchor: .top)
+                }
+            }
         }
         .background(
             GeometryReader { geo in
@@ -1612,6 +1675,8 @@ struct NodeDetailView: View {
 
 private struct ToolIOSection: View {
     let entries: [ToolIOEntry]
+    let failedToolFocus: FailedToolFocus?
+    let onFocusedEntryReady: (String) -> Void
     @AppStorage("ToolIOSectionExpanded") private var sectionExpanded = true
     /// Bumped to force all child cards back to rolled-up state.
     @State private var collapseEpoch = 0
@@ -1641,7 +1706,18 @@ private struct ToolIOSection: View {
                 if sectionExpanded {
                     VStack(spacing: 8) {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                            ToolIOCard(entry: entry, index: index + 1, collapseEpoch: collapseEpoch)
+                            ToolIOCard(
+                                entry: entry,
+                                index: index + 1,
+                                collapseEpoch: collapseEpoch,
+                                focusRequestID: failedToolFocus?.entryID == entry.id
+                                    ? failedToolFocus?.requestID
+                                    : nil,
+                                onFocusReady: {
+                                    onFocusedEntryReady(entry.id)
+                                }
+                            )
+                            .id("toolio-entry-\(entry.id)")
                         }
                     }
                     .padding(.top, 12)
@@ -1661,6 +1737,10 @@ private struct ToolIOSection: View {
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
+        .task(id: failedToolFocus?.requestID) {
+            guard failedToolFocus?.entryID != nil else { return }
+            sectionExpanded = true
+        }
     }
 
     private var sectionToggle: some View {
@@ -1720,6 +1800,8 @@ private struct ToolIOCard: View {
     let index: Int
     /// When this changes, force this card back to rolled-up.
     let collapseEpoch: Int
+    let focusRequestID: UUID?
+    let onFocusReady: () -> Void
 
     /// Output is shown by default (what the tool produced); Input on demand.
     @State private var showInput = false
@@ -1905,6 +1987,13 @@ private struct ToolIOCard: View {
         }
         .onAppear {
             applyDefaultExpansion()
+        }
+        .task(id: focusRequestID) {
+            guard focusRequestID != nil else { return }
+            showInput = hasInput
+            showOutput = hasOutput
+            await Task.yield()
+            onFocusReady()
         }
     }
 

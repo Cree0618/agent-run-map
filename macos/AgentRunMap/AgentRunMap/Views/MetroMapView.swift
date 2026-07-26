@@ -9,6 +9,8 @@ struct MetroMapView: View {
     var failureHighlightIDs: Set<String> = []
     /// Stretch spine gaps by wall-clock time.
     var timeScaledLayout: Bool = true
+    /// A new value scrolls the selected station into view.
+    var focusRequestID: UUID?
 
     @State private var hoveredStationID: String?
     /// When true, session clock shows total duration; when false, start/end clocks.
@@ -29,56 +31,84 @@ struct MetroMapView: View {
 
     var body: some View {
         let layout = layout
-        ScrollView([.horizontal, .vertical]) {
-            ZStack(alignment: .topLeading) {
-                // Board: tinted paper, blueprint dot grid, hairline edge + soft shadow
-                MetroBoardBackground(size: layout.canvasSize)
+        ScrollViewReader { scrollProxy in
+            ScrollView([.horizontal, .vertical]) {
+                ZStack(alignment: .topLeading) {
+                    // Board: tinted paper, blueprint dot grid, hairline edge + soft shadow
+                    MetroBoardBackground(size: layout.canvasSize)
 
-                // Routes use the same coordinate space as station.position
-                // (origin top-leading of this ZStack).
-                MetroRoutesCanvas(
-                    layout: layout,
-                    dimmed: failureModeActive,
-                    highlightNodeIDs: failureHighlightIDs
-                )
-                .frame(width: layout.canvasSize.width, height: layout.canvasSize.height)
-                .allowsHitTesting(false)
-
-                chromeLabels(layout: layout)
-
-                ForEach(layout.stations) { station in
-                    let dimmed = failureModeActive && !failureHighlightIDs.contains(station.nodeID)
-                    MetroStationButton(
-                        station: station,
-                        isSelected: selectedNodeID == station.nodeID,
-                        isHovered: hoveredStationID == station.id
-                    ) {
-                        selectedNodeID = station.nodeID
-                    }
-                    .contextMenu {
-                        if let node = graph.nodes.first(where: { $0.id == station.nodeID }) {
-                            agencyContextMenu(for: node)
-                        }
-                    }
-                    .opacity(dimmed ? 0.22 : 1)
-                    .saturation(dimmed ? 0.35 : 1)
-                    // Anchor: marker *center* == station.position (same as route endpoints)
-                    .offset(
-                        x: station.position.x - MetroStationButton.markerCenterX(for: station.labelSide),
-                        y: station.position.y - MetroStationButton.markerCenterY
+                    // Routes use the same coordinate space as station.position
+                    // (origin top-leading of this ZStack).
+                    MetroRoutesCanvas(
+                        layout: layout,
+                        dimmed: failureModeActive,
+                        highlightNodeIDs: failureHighlightIDs
                     )
-                    .zIndex(zIndex(for: station) + (dimmed ? 0 : 5))
-                    .onHover { hovering in
-                        if hovering {
-                            hoveredStationID = station.id
-                        } else if hoveredStationID == station.id {
-                            hoveredStationID = nil
+                    .frame(width: layout.canvasSize.width, height: layout.canvasSize.height)
+                    .allowsHitTesting(false)
+
+                    chromeLabels(layout: layout)
+
+                    // Scroll to these fixed points, not to the station buttons. The buttons
+                    // use visual offsets, which do not give ScrollViewReader a stable target.
+                    ForEach(layout.stations) { station in
+                        Color.clear
+                            .frame(width: 1, height: 1)
+                            .position(station.position)
+                            .id("metro-focus:\(station.id)")
+                            .allowsHitTesting(false)
+                    }
+
+                    ForEach(layout.stations) { station in
+                        let dimmed = failureModeActive && !failureHighlightIDs.contains(station.nodeID)
+                        MetroStationButton(
+                            station: station,
+                            isSelected: selectedNodeID == station.nodeID,
+                            isHovered: hoveredStationID == station.id
+                        ) {
+                            selectedNodeID = station.nodeID
+                        }
+                        .contextMenu {
+                            if let node = graph.nodes.first(where: { $0.id == station.nodeID }) {
+                                agencyContextMenu(for: node)
+                            }
+                        }
+                        .opacity(dimmed ? 0.22 : 1)
+                        .saturation(dimmed ? 0.35 : 1)
+                        // Anchor: marker *center* == station.position (same as route endpoints)
+                        .offset(
+                            x: station.position.x - MetroStationButton.markerCenterX(for: station.labelSide),
+                            y: station.position.y - MetroStationButton.markerCenterY
+                        )
+                        .zIndex(zIndex(for: station) + (dimmed ? 0 : 5))
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredStationID = station.id
+                            } else if hoveredStationID == station.id {
+                                hoveredStationID = nil
+                            }
                         }
                     }
                 }
+                .frame(width: layout.canvasSize.width, height: layout.canvasSize.height, alignment: .topLeading)
+                .padding(28)
             }
-            .frame(width: layout.canvasSize.width, height: layout.canvasSize.height, alignment: .topLeading)
-            .padding(28)
+            .task(id: focusRequestID) {
+                guard focusRequestID != nil else { return }
+                let failedStation = layout.stations.first {
+                    $0.kind == .failed && $0.nodeID == selectedNodeID
+                } ?? layout.stations.first {
+                    $0.kind == .failed
+                }
+                guard let failedStation else { return }
+                await Task.yield()
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    scrollProxy.scrollTo(
+                        "metro-focus:\(failedStation.id)",
+                        anchor: .center
+                    )
+                }
+            }
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
